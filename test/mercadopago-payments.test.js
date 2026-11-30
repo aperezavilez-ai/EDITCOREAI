@@ -49,7 +49,10 @@ test("Mercado Pago: la firma x-signature se verifica cuando hay secreto", async 
   const bad = await verifySignature({ secret, signature: `ts=1704908010,v1=${v1}`, requestId: "req-1", dataId: "124" });
   assert.equal(bad, false);
   assert.equal(await verifySignature({ secret, signature: "", requestId: "", dataId: "123" }), false);
-  assert.equal(await verifySignature({ secret: "", signature: "", requestId: "", dataId: "123" }), true);
+  // [RE-APUNTADO 2026-11-29 — Corrección Seguridad 1] Sin secreto la
+  // verificación falla CERRADA (antes esta aserción exigía true: el
+  // webhook quedaba abierto). Ver test/seguridad-webhook-mp.test.js.
+  assert.equal(await verifySignature({ secret: "", signature: "", requestId: "", dataId: "123" }), false);
 });
 
 test("Mercado Pago: la app solo abre enlaces https de Mercado Pago", async () => {

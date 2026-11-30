@@ -102,7 +102,7 @@ openai_api_key = "env(OPENAI_API_KEY)"
 
 # Email testing server. Emails sent with the local dev setup are not actually sent - rather, they
 # are monitored, and you can view the emails that would have been sent from the web interface.
-[inbucket]
+[local_smtp]
 enabled = false
 # Port to use for the email testing server web interface.
 port = 55324
@@ -158,7 +158,7 @@ anon_key = "env(SUPABASE_AUTH_ANON_KEY)"
 service_role_key = "env(SUPABASE_AUTH_SERVICE_ROLE_KEY)"
 publishable_key = "env(SUPABASE_AUTH_PUBLISHABLE_KEY)"
 secret_key = "env(SUPABASE_AUTH_SECRET_KEY)"
-signing_keys_path = "./signing_keys.json"
+# signing_keys_path = "./signing_keys.json"
 enabled = true
 # The base URL of your website. Used as an allow-list for redirects and for constructing URLs used
 # in emails.

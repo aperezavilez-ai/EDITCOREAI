@@ -1,0 +1,40 @@
+# [CORRECCIÓN SEGURIDAD 5 — 2026-11-30] CI acotado y verde desde el
+# primer día: sintaxis de los archivos de superficie (que ninguna
+# batería carga: main.js es el proceso principal de Electron) y las
+# baterías de seguridad/blindaje que pasan en cualquier entorno.
+# La suite completa NO corre aquí: tiene fallos ambientales conocidos
+# en Linux; un CI nacido en rojo no protege nada.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  verificacion:
+    runs-on: ubuntu-latest
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Sintaxis de superficie
+        run: |
+          node --check main.js
+          node --check renderer.js
+          node --check preload.js
+          node --check chat-home.js
+      - name: Baterias de seguridad y blindaje
+        run: >-
+          node --test
+          test/seguridad-webhook-mp.test.js
+          test/mercadopago-payments.test.js
+          test/seguridad-apply-update.test.js
+          test/seguridad-rutas-api.test.js
+          test/reconciliacion-divergencia.test.js
+          test/security-shield.test.js
+          test/deepseek-harness-enhancements.test.js

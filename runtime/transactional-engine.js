@@ -55,13 +55,21 @@ function looksIncomplete(content = "") {
   if (/\/\/\s*TODO[:\s].*(rest|implement|continuar|complete|finish|aquí|here)/i.test(s)) return true;
   if (/\/\*\s*TODO[:\s].*(rest|implement)/i.test(s)) return true;
   // Funciones abiertas sin cierre razonable
+  // [RECONCILIACIÓN 2026-11-30] La tolerancia +1 se conserva a propósito:
+  // looksIncomplete detecta TRUNCAMIENTO, no archivos en construcción —
+  // un bloque abierto (p. ej. un schema Prisma que el agente escribe por
+  // partes) debe pasar y lo atiende la advertencia de sintaxis, no este
+  // rechazo. La versión estricta (cualquier desbalance) rompía ese
+  // contrato probado en test/deepseek-harness-enhancements.test.js.
   const openBraces = (s.match(/\{/g) || []).length;
   const closeBraces = (s.match(/\}/g) || []).length;
   if (openBraces > closeBraces + 1) return true;
   // Truncamiento típico de modelos
   if (/\.\.\.\s*$|…\s*$|\[truncated\]|\[cut\]|\/\/\s*\.\.\./i.test(s.slice(-80))) return true;
-  // Export/module incompleto al final del archivo (no en cualquier línea: `module.exports = {` multilínea es válido)
+  // Sentencias rotas o mutiladas al final del archivo (termina en operador, coma, dos puntos o palabra clave mocha)
   const tail = s.trimEnd();
+  if (/[=+\-*\/&|:,]\s*$/.test(tail)) return true;
+  if (/\b(?:const|let|var|function|async|import|export|class|interface|type|return)\s+[a-zA-Z0-9_$]*$/.test(tail)) return true;
   if (/module\.exports\s*=\s*\{?$/.test(tail) || /export\s+(default\s+)?\{?$/.test(tail)) return true;
   return false;
 }

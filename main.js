@@ -7054,9 +7054,29 @@ ipcMain.handle("app:check-updates", async () => {
   });
 });
 
+// [CORRECCIÓN SEGURIDAD 2 — 2026-11-30] El canal de actualización solo
+// abre URLs del repo oficial de releases: antes app:apply-update abría
+// cualquier URL que el renderer le pasara, sin validar, y por esa vía
+// un enlace ajeno podía empujar un instalador falso.
+function esUrlDeActualizacionOficial(value) {
+  try {
+    const url = new URL(String(value || ""));
+    if (url.protocol !== "https:") return false;
+    if (url.username || url.password) return false;
+    if (url.hostname.toLowerCase() !== "github.com") return false;
+    const repo = "/aperezavilez-ai/EDITCOREAI-releases";
+    return url.pathname === repo || url.pathname.startsWith(repo + "/");
+  } catch {
+    return false;
+  }
+}
+
 ipcMain.handle("app:apply-update", async (_event, downloadUrl) => {
   try {
     if (downloadUrl) {
+      if (!esUrlDeActualizacionOficial(downloadUrl)) {
+        return { success: false, message: "URL de actualizacion no oficial: no se abre." };
+      }
       await shell.openExternal(downloadUrl);
       return { success: true, opened: true };
     }
@@ -7067,8 +7087,9 @@ ipcMain.handle("app:apply-update", async (_event, downloadUrl) => {
       packageJson: pkg,
       env: process.env,
     });
-    if (check.downloadUrl || check.htmlUrl) {
-      await shell.openExternal(check.downloadUrl || check.htmlUrl);
+    const destino = check.downloadUrl || check.htmlUrl;
+    if (destino && esUrlDeActualizacionOficial(destino)) {
+      await shell.openExternal(destino);
       return { success: true, opened: true };
     }
     return { success: false, message: "No hay URL de descarga disponible." };

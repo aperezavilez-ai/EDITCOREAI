@@ -45,7 +45,10 @@ async function hmacHex(secret, text) {
 
 /** Firma x-signature de Mercado Pago (ts=…,v1=…) sobre "id:<data.id>;request-id:<x-request-id>;ts:<ts>;". */
 export async function verifySignature({ secret, signature, requestId, dataId }) {
-  if (!secret) return true;
+  // [CORRECCIÓN SEGURIDAD 1 — 2026-11-29] Sin secreto configurado la
+  // verificación FALLA CERRADA: antes devolvía true y la firma no
+  // autenticaba nada (webhook abierto a cualquiera).
+  if (!secret) return false;
   const parts = Object.fromEntries(String(signature || "").split(",").map((p) => p.trim().split("=", 2)));
   if (!parts.ts || !parts.v1) return false;
   let manifest = "";

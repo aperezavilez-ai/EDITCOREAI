@@ -3,6 +3,44 @@
 const vm = require("vm");
 const path = require("path");
 
+// Reintento de validación JS con el parser de TypeScript (entiende ESM).
+// Devuelve null si TypeScript no está disponible (el llamador usa entonces
+// el veredicto original de vm.Script).
+function validarConTypeScript(filePath, content) {
+  let ts;
+  try {
+    ts = require("typescript");
+  } catch {
+    return null;
+  }
+  try {
+    const fileName = path.basename(filePath || "file.js");
+    const sf = ts.createSourceFile(fileName, content, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+    if (Array.isArray(sf.parseDiagnostics) && sf.parseDiagnostics.length > 0) {
+      const first = sf.parseDiagnostics[0];
+      let line = 1;
+      try {
+        const pos = ts.getLineAndCharacterOfPosition(sf, first.start);
+        line = pos.line + 1;
+      } catch {}
+      const msg = typeof first.messageText === "string"
+        ? first.messageText
+        : (first.messageText?.messageText || "Error de sintaxis");
+      return {
+        ok: false,
+        valid: false,
+        type: "JavaScript SyntaxError",
+        line,
+        message: msg,
+        hint: `Error de sintaxis en línea ${line}: ${msg}. Usa replace_in_file para corregir el error antes de finalizar.`,
+      };
+    }
+    return { ok: true, valid: true };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Validador de sintaxis rápido para el ciclo de auto-verificación (Self-Healing)
  * inspirado en DeepSeek Harness.
@@ -22,6 +60,15 @@ function validateSyntax(filePath, content) {
       });
       return { ok: true, valid: true };
     } catch (err) {
+      // [RECONCILIACIÓN 2026-11-30] vm.Script solo entiende la gramática
+      // CommonJS: cualquier archivo ESM (import/export) salía marcado
+      // como error de sintaxis («Unexpected token 'export'»). Antes de
+      // declarar el error se consulta al parser de TypeScript — el mismo
+      // de la rama .ts/.jsx — que sí entiende ESM: si ese parser acepta
+      // el archivo, es válido. Si también lo rechaza, se reporta el
+      // error original de vm.Script (la voz establecida del producto).
+      const reintento = validarConTypeScript(filePath, content);
+      if (reintento && reintento.ok) return reintento;
       const lineMatch = err.stack?.match(/:(\d+)(?::(\d+))?/);
       const line = lineMatch ? Number(lineMatch[1]) : (err.lineNumber || 1);
       return {

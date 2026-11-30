@@ -25,7 +25,7 @@ const RE_PROPUESTA = /(?:qu[eé]\s+(?:me\s+)?propones|tu\s+(?:mejor\s+)?propuest
 const RE_APROBACION = /^\s*(?:s[ií][,.]?\s*)?(?:procede|adelante|hazlo|dale|va)\b/i;
 
 // Orden amable o colectiva: «¿puedes corregir…?», «debemos terminar…», «vamos a completar…».
-const RE_PEDIDO_AMABLE = /\b(?:debemos|tenemos\s+que|hay\s+que|vamos\s+a|necesitamos|puedes|podr[ií]as|necesito\s+que|quiero\s+que|te\s+pido\s+que)\s+(?:termin\w*|complet\w*|finaliz\w*|avanz\w*|constru\w*|desarroll\w*|cerr\w*|corr\w*|arregl\w*|repar\w*|solucion\w*|implement\w*|aplic\w*|cre\w*|gener\w*|escrib\w*|modific\w*|actualiz\w*|agreg\w*|a[ñn]ad\w*|elimin\w*|borr\w*|public\w*|ejecut\w*|reemplaz\w*|instal\w*|configur\w*|deleg\w*|coordin\w*|enjambre|multiagente)/i;
+const RE_PEDIDO_AMABLE = /\b(?:debemos|tenemos\s+que|hay\s+que|vamos\s+a|necesitamos|puedes|podr[ií]as|necesito\s+que|quiero\s+que|te\s+pido\s+que)\s+(?:termin\w*|complet\w*|finaliz\w*|avanz\w*|constru\w*|contru\w*|desarroll\w*|cerr\w*|corr\w*|arregl\w*|repar\w*|solucion\w*|implement\w*|aplic\w*|cre\w*|gener\w*|escrib\w*|modific\w*|actualiz\w*|agreg\w*|a[ñn]ad\w*|elimin\w*|borr\w*|public\w*|ejecut\w*|reemplaz\w*|instal\w*|configur\w*|deleg\w*|coordin\w*|enjambre|multiagente)/i;
 
 // Verbo de trabajo al inicio del mensaje (imperativo directo).
 const RE_ORDEN_INICIO = /^\s*(?:por\s+favor\s+)?(?:analiz\w*|revis\w*|inspeccion\w*|corr[ií]j\w*|corrig\w*|arregl\w*|repar\w*|solucion\w*|implement\w*|aplic\w*|crea(?:r|me|lo|la)?\b|cre[aá]\b|genera(?:r)?\b|gener[aá]\b|escrib\w*|modific\w*|actualiz\w*|agreg\w*|a[ñn]ad\w*|elimin\w*|borr\w*|public\w*|despleg\w*|ejecut\w*|reemplaz\w*|haz(?:me|lo|la)?\b|constru\w*|instal\w*|configur\w*|sigue\b|contin[uú]a\b|termin\w*|complet\w*|finaliz\w*|avanz\w*|cierra\b|delega(?:r)?\b|coordin\w*)/i;
@@ -118,6 +118,11 @@ function decidirTurno(texto, contexto = {}) {
   }
   const esPregunta = /[¿?]/.test(t) || RE_INTERROGATIVA.test(t) || RE_PREGUNTA_META.test(t) || RE_RECLAMO.test(t);
   if (esPregunta) {
+    const pideAccion = RE_PEDIDO_AMABLE.test(t) || RE_ORDEN_INICIO.test(t) || RE_ORDEN_DIRECTA.test(t) || RE_PEDIDO_TRABAJO.test(t)
+      || /\b(?:crea\w*|constru\w*|contru\w*|implement\w*|haz\w*|arregl\w*|repar\w*|corr[ií]j\w*|modific\w*)\b/i.test(t);
+    if (pideAccion) {
+      return { carril: "ORDEN", herramientas: "completa", puedeEscribir: true, motivo: "pregunta_con_orden_de_accion" };
+    }
     return { carril: "CONVERSACION", herramientas: "ninguna", puedeEscribir: false, motivo: "pregunta" };
   }
   // Declarativo sin orden (un reporte, un dato, un agradecimiento):
