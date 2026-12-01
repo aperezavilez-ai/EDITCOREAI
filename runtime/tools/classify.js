@@ -504,6 +504,12 @@ const WRITE_TOOLS = [
   // la página o en Instagram): ambas son ESCRITURA y solo entran en
   // turnos ORDEN con escritura autorizada.
   "social_conectar", "social_publicar",
+  // [HERRAMIENTA LAST30DAYS — 2026-12-01] investigar_ultimos_30_dias
+  // EJECUTA el motor de investigacion (proceso externo con efectos:
+  // corre Python y escribe su reporte), igual que run_e2e_pipeline:
+  // es ESCRITURA para la compuerta. Sin esta clasificacion el set
+  // clasificado (78) no cuadraba con el servido (79).
+  "investigar_ultimos_30_dias",
   // [SOCIAL-FASE 2] El mismo criterio para TikTok y YouTube:
   // tiktok_conectar / youtube_conectar completan su OAuth y GUARDAN
   // las credenciales en la bóveda, y tiktok_publicar / youtube_subir

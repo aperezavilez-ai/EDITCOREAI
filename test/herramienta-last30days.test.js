@@ -54,3 +54,13 @@ test("T-5: la definicion de la herramienta SI llega al modelo (lista de portadas
   assert.ok(bloque, "no se encontro CAPABILITY_PORTED_TOOLS");
   assert.ok(bloque[1].includes('"investigar_ultimos_30_dias"'), "la herramienta no esta en la lista de portadas");
 });
+
+test("T-6: la herramienta esta clasificada como escritura (compuerta)", () => {
+  // classify.js es la fuente de clasificacion: sin el nombre en
+  // WRITE_TOOLS, el set clasificado no cuadra con el servido y la
+  // suite completa lo detecta (kernel-conectar-portadas, 2026-12-01).
+  const classify = fs.readFileSync(path.join(ROOT, "runtime", "tools", "classify.js"), "utf8");
+  const bloque = classify.match(/const WRITE_TOOLS = \[([\s\S]*?)\];/);
+  assert.ok(bloque, "no se encontro WRITE_TOOLS");
+  assert.ok(bloque[1].includes('"investigar_ultimos_30_dias"'), "la herramienta no esta clasificada en WRITE_TOOLS");
+});

@@ -47,8 +47,8 @@ test("las 17 portadas del Grupo 1A están clasificadas y servidas", () => {
     assert.ok(clasificadas.has(nombre), `${nombre} clasificada`);
     assert.ok(servidas.has(nombre), `${nombre} servida`);
   }
-  assert.equal(servidas.size, 78, "el set servido completo son 78 herramientas");
-  assert.equal(clasificadas.size, 78, "la clasificación promete exactamente 78");
+  assert.equal(servidas.size, 79, "el set servido completo son 79 herramientas"); // 78 + investigar_ultimos_30_dias (2026-12-01)
+  assert.equal(clasificadas.size, 79, "la clasificación promete exactamente 79"); // 78 + investigar_ultimos_30_dias (2026-12-01)
 });
 
 test("las lecturas portadas responden con datos del proyecto real", async () => {
@@ -108,7 +108,7 @@ test("brain_tools inventaría lo servido y las skills instaladas de verdad", asy
   const ud = userDataConSkillGlobal();
   const inv = await tools.execute("brain_tools", {}, tmp, false, { userDataPath: ud });
   assert.equal(inv.ok, true);
-  assert.equal(inv.agentToolsTotal, 78);
+  assert.equal(inv.agentToolsTotal, 79); // 78 + investigar_ultimos_30_dias (2026-12-01)
   assert.ok(inv.skills.total >= 1);
   assert.ok(inv.skills.names.includes("skill-global-prueba"), "la skill global aparece en el inventario");
 });
