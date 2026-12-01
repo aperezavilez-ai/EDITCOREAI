@@ -25,10 +25,16 @@ const RE_PROPUESTA = /(?:qu[eé]\s+(?:me\s+)?propones|tu\s+(?:mejor\s+)?propuest
 const RE_APROBACION = /^\s*(?:s[ií][,.]?\s*)?(?:procede|adelante|hazlo|dale|va)\b/i;
 
 // Orden amable o colectiva: «¿puedes corregir…?», «debemos terminar…», «vamos a completar…».
-const RE_PEDIDO_AMABLE = /\b(?:debemos|tenemos\s+que|hay\s+que|vamos\s+a|necesitamos|puedes|podr[ií]as|necesito\s+que|quiero\s+que|te\s+pido\s+que)\s+(?:termin\w*|complet\w*|finaliz\w*|avanz\w*|constru\w*|contru\w*|desarroll\w*|cerr\w*|corr\w*|arregl\w*|repar\w*|solucion\w*|implement\w*|aplic\w*|cre\w*|gener\w*|escrib\w*|modific\w*|actualiz\w*|agreg\w*|a[ñn]ad\w*|elimin\w*|borr\w*|public\w*|ejecut\w*|reemplaz\w*|instal\w*|configur\w*|deleg\w*|coordin\w*|enjambre|multiagente)/i;
+const RE_PEDIDO_AMABLE = /\b(?:debemos|tenemos\s+que|hay\s+que|vamos\s+a|necesitamos|puedes|podr[ií]as|necesito\s+que|quiero\s+que|te\s+pido\s+que)\s+(?:termin\w*|complet\w*|finaliz\w*|avanz\w*|constru\w*|contru\w*|desarroll\w*|cerr\w*|corr\w*|arregl\w*|repar\w*|solucion\w*|implement\w*|aplic\w*|cre\w*|gener\w*|escrib\w*|modific\w*|actualiz\w*|agreg\w*|a[ñn]ad\w*|elimin\w*|borr\w*|public\w*|ejecut\w*|investig\w*|reemplaz\w*|instal\w*|configur\w*|deleg\w*|coordin\w*|enjambre|multiagente)/i;
 
 // Verbo de trabajo al inicio del mensaje (imperativo directo).
-const RE_ORDEN_INICIO = /^\s*(?:por\s+favor\s+)?(?:analiz\w*|revis\w*|inspeccion\w*|corr[ií]j\w*|corrig\w*|arregl\w*|repar\w*|solucion\w*|implement\w*|aplic\w*|crea(?:r|me|lo|la)?\b|cre[aá]\b|genera(?:r)?\b|gener[aá]\b|escrib\w*|modific\w*|actualiz\w*|agreg\w*|a[ñn]ad\w*|elimin\w*|borr\w*|public\w*|despleg\w*|ejecut\w*|reemplaz\w*|haz(?:me|lo|la)?\b|constru\w*|instal\w*|configur\w*|sigue\b|contin[uú]a\b|termin\w*|complet\w*|finaliz\w*|avanz\w*|cierra\b|delega(?:r)?\b|coordin\w*)/i;
+// [CORRECCIÓN INVESTIGA — 2026-12-01] «investig\w*» entra en las
+// listas de verbos de trabajo: una petición de investigación ES una
+// orden de trabajo (hay que ejecutar el motor de la skill
+// last30days), pero sin el verbo caía a CONVERSACION — carril sin
+// herramientas — y el agente respondía de memoria sin poder
+// ejecutar nada, con la skill activa en el prompt.
+const RE_ORDEN_INICIO = /^\s*(?:por\s+favor\s+)?(?:analiz\w*|revis\w*|inspeccion\w*|investig\w*|corr[ií]j\w*|corrig\w*|arregl\w*|repar\w*|solucion\w*|implement\w*|aplic\w*|crea(?:r|me|lo|la)?\b|cre[aá]\b|genera(?:r)?\b|gener[aá]\b|escrib\w*|modific\w*|actualiz\w*|agreg\w*|a[ñn]ad\w*|elimin\w*|borr\w*|public\w*|despleg\w*|ejecut\w*|reemplaz\w*|haz(?:me|lo|la)?\b|constru\w*|instal\w*|configur\w*|sigue\b|contin[uú]a\b|termin\w*|complet\w*|finaliz\w*|avanz\w*|cierra\b|delega(?:r)?\b|coordin\w*)/i;
 
 // Verbo de orden directa en cualquier parte del mensaje (imperativo
 // no precedido de «se»: «porque hay una carpeta... corrije ese nombre»,

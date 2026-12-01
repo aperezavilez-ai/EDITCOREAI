@@ -3223,6 +3223,7 @@ async function execute(name, args, root, allowWrite, helpers = {}) {
       case "add_erp_module":
       case "fullstack_deploy":
       case "run_e2e_pipeline":
+      case "investigar_ultimos_30_dias":
         if (!allowWrite) return { ok: false, error: `${name} requiere modo escritura.` };
         return await dispatchCapabilityTool(name, a, root, allowWrite, helpers);
       default:
@@ -3291,6 +3292,10 @@ const CAPABILITY_PORTED_TOOLS = [
   "project_discovery", "codebase_map", "symbol_search", "dependency_search",
   "probe_endpoint", "clone_web_page", "images_to_code", "generate_image",
   "generate_video", "add_erp_module", "fullstack_deploy", "run_e2e_pipeline",
+  // [HERRAMIENTA LAST30DAYS — 2026-12-01] Sin este nombre en la lista,
+  // la definición registrada nunca llegaba al modelo: la herramienta
+  // existía y despachaba, pero era invisible en el turno.
+  "investigar_ultimos_30_dias",
 ];
 try {
   const { ToolDispatcher } = require("../tool-dispatcher");

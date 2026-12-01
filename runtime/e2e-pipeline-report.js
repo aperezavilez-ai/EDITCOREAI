@@ -155,8 +155,11 @@ async function runEditcoreE2ePipeline(projectRoot = "", options = {}) {
     "runtime/tool-dispatcher.js",
     "runtime/chat-kernel-bridge.js",
     "runtime/e2e-pipeline-report.js",
-    "editcore-chat-kernel/tools.js",
-    "editcore-chat-kernel/orchestrator.js",
+    // [CORRECCIÓN E2E — 2026-12-01] La carpeta editcore-chat-kernel/
+    // dejó de existir con la unificación del kernel; sus sucesores
+    // reales son el despachador de herramientas y el Cerebro.
+    "runtime/tools/tools.js",
+    "runtime/editcore-brain/brain-core.js",
   ];
 
   // ── 0. Inventario de cobertura ──────────────────────────────────────────
@@ -336,7 +339,9 @@ async function runEditcoreE2ePipeline(projectRoot = "", options = {}) {
   {
     const main = read(path.join(repo, "main.js"));
     const bridge = read(path.join(repo, "runtime", "chat-kernel-bridge.js"));
-    const orch = read(path.join(repo, "editcore-chat-kernel", "orchestrator.js"));
+    // [CORRECCIÓN E2E — 2026-12-01] buildOpenAiImageContent vive hoy en
+    // runtime/vision-intake.js (el orquestador viejo ya no existe).
+    const orch = read(path.join(repo, "runtime", "vision-intake.js"));
     const adapter = read(path.join(repo, "runtime", "editcore-claude-adapter.js"));
     const ok = main.includes("images") && bridge.includes("images") && orch.includes("buildOpenAiImageContent")
       && adapter.includes("buildOpenAiImageContent") && main.includes("ensureVisionRoute");
@@ -412,10 +417,19 @@ async function runEditcoreE2ePipeline(projectRoot = "", options = {}) {
 
   // ── 18. Kernel DEFINITIONS ↔ execute cases ──────────────────────────────
   {
-    const toolsSrc = read(path.join(repo, "editcore-chat-kernel", "tools.js"));
+    // [CORRECCIÓN E2E — 2026-12-01] Las definiciones viven hoy entre el
+    // registro de capacidades, el despachador y el Cerebro; los casos
+    // de ejecución, en el despachador. Antes se leían de un solo
+    // archivo del kernel viejo, que ya no existe.
+    const defsSrc = [
+      read(path.join(repo, "runtime", "register-agent-capability-tools.js")),
+      read(path.join(repo, "runtime", "tools", "tools.js")),
+      read(path.join(repo, "runtime", "editcore-brain", "brain-core.js")),
+    ].join("\n");
+    const toolsSrc = read(path.join(repo, "runtime", "tools", "tools.js"));
     // Focus on DEFINITIONS block names that are agent tools
     const need = ["clone_web_page", "images_to_code", "run_e2e_pipeline", "web_scrape", "list_files", "write_file"];
-    const defOk = need.every((n) => toolsSrc.includes(`name: "${n}"`) || toolsSrc.includes(`name: '${n}'`));
+    const defOk = need.every((n) => defsSrc.includes(`name: "${n}"`) || defsSrc.includes(`name: '${n}'`));
     const caseOk = need.every((n) => toolsSrc.includes(`case "${n}"`) || toolsSrc.includes(`case '${n}'`));
     steps.push(step(18, "Kernel tools DEFINITIONS+execute", defOk && caseOk ? "pass" : "fail",
       `defs=${defOk} cases=${caseOk}`, 7));

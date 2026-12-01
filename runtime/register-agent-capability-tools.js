@@ -340,6 +340,16 @@ function registerAgentCapabilityTools(dispatcher, {
     });
 
     dispatcher.register({
+      name: "investigar_ultimos_30_dias",
+      write: true,
+      description: "Investiga un tema, persona, empresa o producto en los últimos 30 días ejecutando el motor last30days (Reddit, Hacker News, GitHub, Polymarket, patentes, empleos, web) y devuelve el EXPEDIENTE de evidencia puntuado por engagement real. Input: tema (en inglés si es un tema técnico o global: las fuentes son anglocéntricas). Úsala SIEMPRE que el usuario pida investigar qué se dice de algo en los últimos 30 días; sintetiza SOLO desde el expediente devuelto, nunca de memoria.",
+      execute: async (toolInput = {}) => {
+        const { investigarUltimos30Dias } = require("./last30days-tool");
+        return investigarUltimos30Dias(toolInput);
+      },
+    });
+
+    dispatcher.register({
       name: "auto_docs",
       write: true,
       description: "Genera docs/AUTO_README.md y docs/AUTO_API.md del proyecto.",
