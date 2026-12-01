@@ -16,11 +16,11 @@ const {
   getShieldStatus,
 } = require("../runtime/security-shield");
 
-test("security-shield: version is 5.3.9 and shield is active", () => {
-  assert.equal(SHIELD_VERSION, "5.3.9");
+test("security-shield: version is 5.4.0 and shield is active", () => {
+  assert.equal(SHIELD_VERSION, "5.4.0");
   const status = getShieldStatus();
   assert.equal(status.active, true);
-  assert.equal(status.version, "5.3.9");
+  assert.equal(status.version, "5.4.0");
 });
 
 test("security-shield: isSensitiveFile identifies credentials, keys and env files", () => {
