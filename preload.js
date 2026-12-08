@@ -21,6 +21,32 @@ contextBridge.exposeInMainWorld("editcoreChat", {
   cancel: (input = {}) => ipcRenderer.invoke("editcore:cancel", input),
 });
 
+contextBridge.exposeInMainWorld("editcoreEstudio", {
+  resumen: (input = {}) => ipcRenderer.invoke("estudio:resumen", input),
+  leerCanvas: (input = {}) => ipcRenderer.invoke("estudio:canvas-leer", input),
+  guardarCanvas: (input = {}) => ipcRenderer.invoke("estudio:canvas-guardar", input),
+  detectarGuiones: (input = {}) => ipcRenderer.invoke("estudio:detectar-guiones", input),
+  usarArchivo: (input = {}) => ipcRenderer.invoke("estudio:usar-archivo", input),
+  cargarGuion: (input = {}) => ipcRenderer.invoke("estudio:cargar-guion", input),
+  leerGuion: (input = {}) => ipcRenderer.invoke("estudio:leer-guion", input),
+  guardarBiblia: (input = {}) => ipcRenderer.invoke("estudio:guardar-biblia", input),
+  reiniciar: (input = {}) => ipcRenderer.invoke("estudio:reiniciar", input),
+  marcarCine: (input = {}) => ipcRenderer.invoke("estudio:marcar-cine", input),
+  guardarRetratos: (input = {}) => ipcRenderer.invoke("estudio:guardar-retratos", input),
+  guardarFotogramas: (input = {}) => ipcRenderer.invoke("estudio:guardar-fotogramas", input),
+  guardarFotoSubida: (input = {}) => ipcRenderer.invoke("estudio:guardar-foto-subida", input),
+  generarImagen: (input = {}) => ipcRenderer.invoke("estudio:generar-imagen", input),
+  generarVideoClip: (input = {}) => ipcRenderer.invoke("estudio:generar-video-clip", input),
+  paseIdentidad: (input = {}) => ipcRenderer.invoke("estudio:pase-identidad", input),
+  generarHoja: (input = {}) => ipcRenderer.invoke("estudio:generar-hoja", input),
+  guardarStoryboard: (input = {}) => ipcRenderer.invoke("estudio:guardar-storyboard", input),
+  aprobarStoryboard: (input = {}) => ipcRenderer.invoke("estudio:aprobar-storyboard", input),
+  guardarAjustes: (input = {}) => ipcRenderer.invoke("estudio:guardar-ajustes", input),
+  prepararToma: (input = {}) => ipcRenderer.invoke("estudio:preparar-toma", input),
+  prepararGuion: (input = {}) => ipcRenderer.invoke("estudio:preparar-guion", input),
+});
+
+
 contextBridge.exposeInMainWorld("editcoreMultiAgent", {
   health: () => ipcRenderer.invoke("multiagent:health"),
   agents: () => ipcRenderer.invoke("multiagent:agents"),
@@ -679,6 +705,7 @@ contextBridge.exposeInMainWorld("editcoreCredits", {
   adminCreateVoucher: (payload) => ipcRenderer.invoke("credits:admin-create-voucher", payload),
   adminGrant: (payload) => ipcRenderer.invoke("credits:admin-grant", payload),
   adminSetStatus: (payload) => ipcRenderer.invoke("credits:admin-set-status", payload),
+  adminDeleteUser: (payload) => ipcRenderer.invoke("credits:admin-delete-user", payload),
   cloudModels: () => ipcRenderer.invoke("credits:cloud-models"),
   adminPayments: () => ipcRenderer.invoke("credits:admin-payments"),
   adminSetTopup: (payload) => ipcRenderer.invoke("credits:admin-set-topup", payload),

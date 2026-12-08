@@ -53,6 +53,14 @@ const NATIVE = [
   // emitiera el bloque perfecto o no (visto en vivo: bloque
   // delegate_parallel emitido y turno cerrado con pasos:0).
   "delegate_parallel", "invoke_subagent",
+  // [AUDITORÍA DE CABLES — 2026-12-01] Entra
+  // investigar_ultimos_30_dias: se registró visible y clasificada
+  // el mismo día, pero la vía texto no la rescataba — la sonda lo
+  // probó: el bloque json perfecto se descartaba en silencio
+  // ([]), el mismo defecto de la Corrección 6. En la ruta del
+  // modelo propio, que solo habla texto, la herramienta no
+  // existía.
+  "investigar_ultimos_30_dias",
 ];
 
 const TOOL_TAG_NAMES = [...new Set([...NATIVE, ...Object.keys(ALIAS)])];

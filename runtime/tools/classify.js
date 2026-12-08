@@ -450,6 +450,13 @@ const READ_ONLY_TOOLS = [
   // futuro habría entrado sin control. Como lectura, pasa la compuerta
   // también en solo lectura, que es su conducta correcta.
   "delegate_parallel",
+  // [ESTUDIO CINEDITCORE — 2026-12-02] Las lecturas del estudio:
+  // consultar el estado, el contenido, el guion y la integridad de
+  // los activos contra el disco no muta nada.
+  "estudio_estado", "estudio_contenido", "estudio_leer_guion", "estudio_verificar_activos", "estudio_cotizar",
+  // [MCP EN EL CHAT — 2026-12-03] Listar las herramientas de los
+  // servidores MCP configurados es lectura pura.
+  "mcp_list_tools",
 ];
 const WRITE_TOOLS = [
   // [EDITCORE-INTEGRAL-B4] rollback_last_change YA estaba en esta lista
@@ -488,6 +495,16 @@ const WRITE_TOOLS = [
   // de tools.execute sigue siendo consciente del rol (explorer es
   // lectura), pero POR LA RUTA DEL KERNEL manda esta clasificación.
   "invoke_subagent",
+  // [ESTUDIO CINEDITCORE — 2026-12-02] Las escrituras del estudio:
+  // mutan el estado de la produccion (guion, biblia, storyboard,
+  // anotaciones, reparacion de referencias y montaje), asi que
+  // pasan por la compuerta unica como toda escritura.
+  "estudio_cargar_guion", "estudio_guardar_biblia", "estudio_guardar_ajustes",
+  "estudio_registrar_foto", "estudio_guardar_storyboard", "estudio_aprobar_storyboard",
+  "estudio_anotar", "estudio_montar", "estudio_reparar_referencias", "estudio_componer_fotograma", "estudio_pase_identidad", "estudio_generar_planes", "estudio_desglosar_toma", "estudio_ajustar_clip", "estudio_autorizar", "estudio_ejecutar_escena", "estudio_generar_video_buzzy", "estudio_generar_video_local",
+  // [MCP EN EL CHAT — 2026-12-03] Invocar una herramienta MCP puede
+  // generar y gastar en el servidor remoto: es escritura.
+  "mcp_invoke",
   // [EDITCORE-V513-W3] Herramientas del Mapa de orientación: escribir
   // la MEMORIA del proyecto es escritura (asienta frentes y decisiones
   // con procedencia en el expediente), así que van en WRITE_TOOLS: la

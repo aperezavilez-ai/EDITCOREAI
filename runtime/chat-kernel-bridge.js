@@ -20,13 +20,17 @@ const KERNEL_TIMEOUT_MS = 60 * 60 * 1000; // 60 min — el agente nunca se queda
 // ejecución de su turno; al vencer recibe el resultado honesto
 // «sigue en cola» en su propia burbuja (ver index.js).
 
-function buildKernelHelpers({ BrowserWindow, capturePreview, previewUrl, startPreview, appUserData, onProcessChunk, onProcessSevereError, abortSignal, brainSearch, brainRemember, brainReadSkill, readConnections, writeConnections, refreshAccessToken, ...extra }) {
+function buildKernelHelpers({ BrowserWindow, capturePreview, previewUrl, startPreview, appUserData, onProcessChunk, onProcessSevereError, abortSignal, brainSearch, brainRemember, brainReadSkill, readConnections, writeConnections, refreshAccessToken, onUsageReport, ...extra }) {
   return {
     ...extra,
     // [EDITCORE-INTEGRAL-B6] Costura de sesión viva: el kernel la usa
     // para re-pedir el token UNA vez ante NO_SESSION y reintentar el
     // paso con el token fresco (main la conecta a authManager).
     refreshAccessToken: typeof refreshAccessToken === "function" ? refreshAccessToken : (typeof extra.refreshSessionToken === "function" ? extra.refreshSessionToken : null),
+    // [MEDIDOR ADMIN, 2026-12-03] Costura de medición: el kernel
+    // reporta el uso de cada llamada y main decide si se registra
+    // (solo el uso directo de ME AI del administrador).
+    onUsageReport: typeof onUsageReport === "function" ? onUsageReport : (typeof extra.onUsageReport === "function" ? extra.onUsageReport : null),
     previewUrl: previewUrl || "",
     // [EDITCORE-INTEGRAL-B4] Costura del preview para el kernel: la
     // herramienta start_preview de tools.js llama helpers.startPreview
@@ -290,6 +294,9 @@ async function runKernelChat({
       // Archivos entregables del turno: la superficie los pinta
       // en la burbuja del chat como enlace «Descargar».
       archivos: Array.isArray(out.archivos) ? out.archivos : [],
+      // Fallos del turno, estructurados: la superficie los
+      // pinta como tarjeta de error visible en la burbuja.
+      fallos: Array.isArray(out.fallos) ? out.fallos : [],
       usage: out.usage,
       report: { completed: !isStopped && !out.incomplete && !out.cierreCorregida, role: "assistant" },
     };

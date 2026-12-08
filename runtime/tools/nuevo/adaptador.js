@@ -394,6 +394,7 @@ function crearLlamarModelo({ callChat, perfil, definiciones, projectRoot, onText
           signal: perfil.signal || undefined,
           fallbackProfiles: perfil.fallbackProfiles || [],
           refreshApiKey: perfil.refreshAccessToken || null,
+          onUsageReport: perfil.onUsageReport || null,
           maxTokens: Number(maxTokens) > 0 ? Number(maxTokens) : 0,
           timeoutMs: TIMEOUT_INTENTO_MS,
           onTextDelta: onDelta,
@@ -519,6 +520,16 @@ function crearEjecutarHerramienta({ execute, root, helpers, onActividad = null, 
       return { ok: false, resumen: "Turno detenido: la herramienta no se ejecutó." };
     }
     const normPath = String(args?.path || "").trim().replace(/\\/g, "/").toLowerCase();
+    // [CORRECCION LECTURA — 2026-12-01] La cache de lectura se
+    // llaveaba SOLO por ruta: toda relectura del mismo archivo
+    // devolvia el primer resumen e ignoraba startLine/endLine, asi
+    // que paginar un archivo era imposible en la ruta viva (el
+    // agente veia siempre los mismos ~2000 caracteres y concluia
+    // que el archivo estaba cortado — sesion VIOLETA, 2026-12-01).
+    // La llave ahora incluye el rango pedido.
+    const claveCacheLectura = normPath
+      ? `${normPath}#${Math.max(1, Math.floor(Number(args?.startLine) || 1))}-${Math.max(0, Math.floor(Number(args?.endLine) || 0))}`
+      : "";
     if (typeof onToolProgress === "function") {
       try {
         onToolProgress({
@@ -530,8 +541,8 @@ function crearEjecutarHerramienta({ execute, root, helpers, onActividad = null, 
         });
       } catch { /* ignore */ }
     }
-    if (nombre === "read_file" && normPath && readCache.has(normPath)) {
-      const cached = readCache.get(normPath);
+    if (nombre === "read_file" && normPath && readCache.has(claveCacheLectura)) {
+      const cached = readCache.get(claveCacheLectura);
       narrar(nombre, args, true, `${cached.resumen} (desde caché de lectura)`);
       if (typeof onToolProgress === "function") {
         try {
@@ -549,7 +560,7 @@ function crearEjecutarHerramienta({ execute, root, helpers, onActividad = null, 
       return { ok: true, resumen: cached.resumen, cacheHit: true };
     }
     if (normPath && (nombre === "write_file" || nombre === "replace_in_file")) {
-      readCache.delete(normPath);
+      for (const k of [...readCache.keys()]) if (k === normPath || k.startsWith(`${normPath}#`)) readCache.delete(k);
     }
     let r;
     try {
@@ -612,7 +623,45 @@ function crearEjecutarHerramienta({ execute, root, helpers, onActividad = null, 
         listado: { path: carpeta, totalDirs, totalFiles, truncated: truncado },
       };
     }
+    // MCP: el resultado de mcp_list_tools es un objeto grande
+    // (servidores + herramientas con descripciones y esquemas).
+    // El resumen generico de abajo lo JSON-ifica y lo corta a
+    // 2.000 caracteres: la lista de herramientas queda FUERA del
+    // corte y el modelo recibe solo la cabecera — sesion Buzzy
+    // 2026-12-03: la herramienta corrio (pasos: 1 en el registro)
+    // y el modelo, sin la lista a la vista, la invento de memoria
+    // (describio otro producto). Aqui el modelo recibe un texto
+    // determinista con TODAS las herramientas (nombre y primera
+    // linea de la descripcion, sin esquemas), y mcp_invoke
+    // conserva su resultado con un tope propio mayor. Ambos
+    // regresan temprano, como el listado de archivos: el corte
+    // generico no los re-amputa.
+    if ((nombre === "mcp_list_tools" || nombre === "mcp_invoke") && r && typeof r === "object") {
+      let resumenMcp = "";
+      if (nombre === "mcp_list_tools") {
+        const lineas = [];
+        const servidores = Array.isArray(r.servers) ? r.servers : [];
+        for (const s of servidores) {
+          lineas.push(`Servidor MCP ${s.id || ""} (${s.url || s.transport || ""}) — ${s.runnable ? "ejecutable" : "no ejecutable"}`);
+        }
+        const herramientas = Array.isArray(r.tools) ? r.tools : [];
+        lineas.push(`Herramientas disponibles (${herramientas.length}):`);
+        for (const t of herramientas) {
+          const desc = String(t.description || "").split("\n")[0].slice(0, 110);
+          lineas.push(`- ${t.serverId || ""}/${t.name}${desc ? `: ${desc}` : ""}`);
+        }
+        if (Array.isArray(r.errors) && r.errors.length) lineas.push(`Errores: ${r.errors.join(" | ")}`);
+        if (typeof r.message === "string" && r.message) lineas.push(r.message);
+        resumenMcp = lineas.join("\n").slice(0, 6000);
+      } else {
+        try { resumenMcp = JSON.stringify(r).slice(0, 8000); } catch { resumenMcp = ok ? "ok" : "fallo"; }
+      }
+      narrar(nombre, args, ok, resumenMcp);
+      return { ok, resumen: resumenMcp };
+    }
     let resumen = "";
+    let resumenEsComando = false;
+    let resumenEsLectura = false;
     // [2026-11-18 — LA causa raíz del «falló run_command»] El
     // resumen genérico de abajo tomaba r.output (stdout) y NADA
     // más: el código de salida y stderr jamás llegaban al modelo,
@@ -636,11 +685,56 @@ function crearEjecutarHerramienta({ execute, root, helpers, onActividad = null, 
       else if (ok) lineasCmd.push(`Resultado: OK (código ${r.code ?? 0}).`);
       else lineasCmd.push(`Resultado: FALLÓ (código de salida ${r.code ?? "desconocido"}).`);
       if (r.error && !/^Exit code\b/.test(String(r.error))) lineasCmd.push(`Error: ${String(r.error).slice(0, 300)}`);
-      const errTxt = cola(r.stderr, 1100);
-      if (errTxt) lineasCmd.push(`stderr:\n${errTxt}`);
-      const outTxt = cola(r.output ?? r.stdout, 500);
-      if (outTxt) lineasCmd.push(`stdout:\n${outTxt}`);
-      resumen = lineasCmd.join("\n").slice(0, 2000);
+      // [CORRECCIÓN SALIDA-COMANDO — 2026-12-01] El presupuesto
+      // anterior (stderr 1100 / stdout 500 / total 2000) amputaba
+      // el error verdadero de cualquier build largo: el agente
+      // trabajaba ciego y daba vueltas (sesión AI ANALYTICS: el
+      // error de TypeScript solo apareció cuando el usuario obligó
+      // a redirigir la salida a build.log). En FALLO el presupuesto
+      // crece (3000/3000, total 7000), el recorte se DECLARA con
+      // sus cifras y la salida capturada completa se vuelca a
+      // .editcore/ultima-salida-comando.log para que el agente
+      // pueda leer el resto con read_file. En éxito se conserva
+      // la dieta anterior: un comando que pasa no necesita más.
+      const falloCmd = !ok || !!r.timeout || !!r.aborted;
+      const TOPE_ERR = falloCmd ? 3000 : 1100;
+      const TOPE_OUT = falloCmd ? 3000 : 500;
+      const stderrCrudo = String(r.stderr || "").trim();
+      const stdoutCrudo = String(r.output ?? r.stdout ?? "").trim();
+      const errTxt = cola(stderrCrudo, TOPE_ERR);
+      if (errTxt) {
+        lineasCmd.push(`stderr:\n${errTxt}`);
+        if (stderrCrudo.length > TOPE_ERR) lineasCmd.push(`(stderr recortado: se muestran los últimos ${TOPE_ERR} de ${stderrCrudo.length} caracteres)`);
+      }
+      const outTxt = cola(stdoutCrudo, TOPE_OUT);
+      if (outTxt) {
+        lineasCmd.push(`stdout:\n${outTxt}`);
+        if (stdoutCrudo.length > TOPE_OUT) lineasCmd.push(`(stdout recortado: se muestran los últimos ${TOPE_OUT} de ${stdoutCrudo.length} caracteres)`);
+      }
+      if (falloCmd && (stderrCrudo.length > TOPE_ERR || stdoutCrudo.length > TOPE_OUT)) {
+        try {
+          const dirLog = path.join(path.resolve(root || "."), ".editcore");
+          fs.mkdirSync(dirLog, { recursive: true });
+          fs.writeFileSync(path.join(dirLog, "ultima-salida-comando.log"), `Comando: ${cmdTxt}\n\n--- stderr ---\n${stderrCrudo}\n\n--- stdout ---\n${stdoutCrudo}\n`);
+          lineasCmd.push("Salida completa guardada en .editcore/ultima-salida-comando.log: léela con read_file si necesitas el resto.");
+        } catch { /* el volcado nunca tumba el turno */ }
+      }
+      resumen = lineasCmd.join("\n").slice(0, falloCmd ? 7000 : 2000);
+      resumenEsComando = true;
+    }
+    // [CORRECCION LECTURA — 2026-12-01] read_file se resumia por la
+    // via generica: solo r.content recortado a 2000 caracteres, SIN
+    // la nota de parcialidad ni el total de lineas que la propia
+    // herramienta declara. El modelo no podia saber que el archivo
+    // continuaba ni como seguir, y concluia que el archivo estaba
+    // truncado (sesion VIOLETA: guion de 587 lineas «cortado» en la
+    // Toma 3). Aqui el contenido viaja con su encabezado de rango y
+    // su nota, con un tope coherente con el de la herramienta
+    // (4000 de contenido + encabezado y nota).
+    if (nombre === "read_file" && r && typeof r === "object" && typeof r.content === "string") {
+      const cab = `Archivo: ${r.path || args?.path || ""} — lineas ${r.startLine ?? "?"}-${r.endLine ?? "?"} de ${r.totalLines ?? "?"} (${r.bytes ?? "?"} bytes).`;
+      resumen = (cab + "\n" + r.content + (r.note ? `\n[${r.note}]` : "")).slice(0, 4400);
+      resumenEsLectura = true;
     }
     if (!resumen) {
       if (nombre === "write_file") {
@@ -687,9 +781,12 @@ function crearEjecutarHerramienta({ execute, root, helpers, onActividad = null, 
       }
     }
     const archivoBytes = archivoAplicado && Number.isFinite(Number(r?.bytes)) ? Number(r.bytes) : undefined;
-    const resumenFinal = String(resumen).slice(0, 2000);
+    // El resumen de un comando ya trae su propio tope (2000 en
+    // éxito, 7000 en fallo): el corte genérico de 2000 no debe
+    // re-amputarlo (corrección salida-comando, 2026-12-01).
+    const resumenFinal = (resumenEsComando || resumenEsLectura) ? resumen : String(resumen).slice(0, 2000);
     if (nombre === "read_file" && ok && normPath) {
-      readCache.set(normPath, { resumen: resumenFinal });
+      readCache.set(claveCacheLectura, { resumen: resumenFinal });
     }
     narrar(nombre, args, ok, resumenFinal);
     return { ok, resumen: resumenFinal, archivoAplicado, archivoBytes };
@@ -852,7 +949,60 @@ async function manejarChatNuevo(input, deps = {}) {
       "search_brain", "list_skills", "read_skill",
       "delete_file", "build_project", "create_project", "publish_project",
     ]);
+    // [ESTUDIO CINEDITCORE — 2026-12-02] Las herramientas del
+    // estudio viajan en el nucleo SOLO cuando el proyecto abierto
+    // es de cine (su marcador .editcore/cine.json): el director las
+    // necesita todas para dirigir la produccion (orden de Luis:
+    // EditCoreAI con TODAS las herramientas que necesite), y un
+    // proyecto que no es de cine no paga su costo en la dieta del
+    // modelo propio. Sin esto, la poda dejaba al director sin
+    // estudio_anotar y el fotograma nunca llegaba a su tarjeta.
+    try {
+      const raizCine = String(input.projectRoot || "");
+      if (raizCine && fs.existsSync(path.join(raizCine, ".editcore", "cine.json"))) {
+        for (const n of [
+          "estudio_estado", "estudio_contenido", "estudio_leer_guion",
+          "estudio_cargar_guion", "estudio_guardar_biblia", "estudio_guardar_ajustes",
+          "estudio_registrar_foto", "estudio_guardar_storyboard", "estudio_aprobar_storyboard",
+          "estudio_anotar", "estudio_montar", "estudio_verificar_activos", "estudio_reparar_referencias",
+          "estudio_componer_fotograma", "estudio_pase_identidad", "estudio_generar_planes", "estudio_desglosar_toma", "estudio_ajustar_clip", "estudio_cotizar", "estudio_autorizar", "estudio_ejecutar_escena", "estudio_generar_video_buzzy", "estudio_generar_video_local",
+        ]) CORE_NEXUS_TOOLS.add(n);
+      }
+    } catch { /* sin marcador legible, la dieta queda como estaba */ }
+    // [MCP EN EL CHAT — 2026-12-03] Las herramientas MCP viajan en
+    // el nucleo SOLO cuando el proyecto declara servidores MCP
+    // (.editcore/mcp.json o mcp.json en la raiz): sin servidores no
+    // hay nada que invocar y la dieta no paga su costo; con
+    // servidores (Buzzy en Violeta) el director debe poder listarlos
+    // e invocarlos tambien con el modelo propio. Sin esta suma, la
+    // poda las dejaba invisibles igual que paso con las del estudio.
+    try {
+      const raizMcp = String(input.projectRoot || "");
+      if (raizMcp && (fs.existsSync(path.join(raizMcp, ".editcore", "mcp.json")) || fs.existsSync(path.join(raizMcp, "mcp.json")))) {
+        CORE_NEXUS_TOOLS.add("mcp_list_tools");
+        CORE_NEXUS_TOOLS.add("mcp_invoke");
+      }
+      // [CHAT GENERAL, 2026-12-04] Sin proyecto (el chat
+      // general) la config que manda es la GLOBAL de la
+      // app: si declara servidores, las herramientas MCP
+      // viajan tambien ahi — Buzzy queda disponible en
+      // todo chat, no solo en el proyecto que lo registro.
+      if (!raizMcp && process.env.APPDATA) {
+        const globalFile = path.join(process.env.APPDATA, "EditCoreAI", "mcp.json");
+        if (fs.existsSync(globalFile)) {
+          const cfg = JSON.parse(fs.readFileSync(globalFile, "utf8"));
+          if (cfg && Array.isArray(cfg.servers) && cfg.servers.length > 0) {
+            CORE_NEXUS_TOOLS.add("mcp_list_tools");
+            CORE_NEXUS_TOOLS.add("mcp_invoke");
+          }
+        }
+      }
+    } catch { /* sin config legible, la dieta queda como estaba */ }
     const lowerTxt = (textoCrudo + " " + String(input.message || "")).toLowerCase();
+    if (/mcp|buzzy/i.test(lowerTxt)) {
+      CORE_NEXUS_TOOLS.add("mcp_list_tools");
+      CORE_NEXUS_TOOLS.add("mcp_invoke");
+    }
     if (/commit|git|push|branch|repo|diff|status/i.test(lowerTxt)) {
       CORE_NEXUS_TOOLS.add("git_status");
       CORE_NEXUS_TOOLS.add("git_diff");
@@ -935,6 +1085,10 @@ async function manejarChatNuevo(input, deps = {}) {
       : respaldosDelTurno,
     signal: input.helpers?.abortSignal || null,
     refreshAccessToken: input.helpers?.refreshAccessToken || null,
+    // [MEDIDOR ADMIN, 2026-12-03] El reporte de uso viaja al
+    // proveedor tal cual vino de main: si no hay costura, el
+    // turno corre igual y simplemente no se mide.
+    onUsageReport: typeof input.helpers?.onUsageReport === "function" ? input.helpers.onUsageReport : null,
     imagenes: imagenesNormalizadas,
   };
   // El texto enlatado del flujo de análisis («AUTORIZACION DE
@@ -1041,7 +1195,25 @@ async function manejarChatNuevo(input, deps = {}) {
   const esDietaLocal = esNexus && !usarMeaiVision;
   const bloqueSistema = esNexus ? (esDietaLocal ? SISTEMA_NEXUS_LOCAL : SISTEMA_NEXUS_V5) : SISTEMA_NUCLEO;
   const reglaVision = (perfil.imagenes && perfil.imagenes.length > 0) ? VISION_ACK_RULE : "";
-  const memoria = [bloqueSistema, esDietaLocal ? String(memoriaExtra || "").slice(0, 800) : memoriaExtra, reglaVision, esDietaLocal ? "" : String(input.skillsPrompt || "")]
+  // [GUARDA DE CINE — 2026-12-03] La confabulacion probada
+  // con el registro de turnos: el modelo negaba las
+  // herramientas del estudio anclado en hilos donde alguna
+  // vez no estuvieron, e «verificaba» de memoria un estado
+  // que no era el del proyecto. La guarda lo fija como
+  // hecho del turno, en ambos carriles: si el proyecto es
+  // de cine (marcador) y las estudio_* estan ofrecidas en
+  // este turno, el sistema lo declara y ordena leer el
+  // estado con la herramienta, nunca reconstruirlo.
+  let guardaCine = "";
+  try {
+    const raizGuarda = String(input.projectRoot || "");
+    if (raizGuarda
+      && herramientasCompletas.some((n) => typeof n === "string" && n.startsWith("estudio_"))
+      && fs.existsSync(path.join(raizGuarda, ".editcore", "cine.json"))) {
+      guardaCine = "[PROYECTO DE CINE — HECHOS DE ESTE TURNO] Este proyecto es una produccion de CineditCore y en ESTE turno SI tienes las herramientas del estudio (estudio_estado, estudio_contenido, estudio_componer_fotograma, estudio_pase_identidad y las demas estudio_*): estan en tu lista de herramientas de este turno aunque en turnos o hilos anteriores no estuvieran. Nunca afirmes que no las tienes sin mirar tu lista actual. El estado de la produccion se lee SOLO con estudio_estado o estudio_contenido en este turno: no lo reconstruyas desde el historial ni lo des por sabido; si no lo leiste en este turno, no lo conoces, y jamas presentes como verificado un estado que no salio de la herramienta.";
+    }
+  } catch { /* sin marcador legible, el turno va sin guarda */ }
+  const memoria = [bloqueSistema, guardaCine, esDietaLocal ? String(memoriaExtra || "").slice(0, 800) : memoriaExtra, reglaVision, esDietaLocal ? "" : String(input.skillsPrompt || "")]
     .map((s) => String(s || "").trim())
     .filter(Boolean)
     .join("\n\n");
@@ -1124,6 +1296,16 @@ async function manejarChatNuevo(input, deps = {}) {
     steps: resultado.hechos.pasos,
     usage: { total_tokens: resultado.tokensUsados, kernel_nuevo: true },
     mutations: resultado.hechos.aplicados,
+    // [ERRORES A LA VISTA, 2026-12-03] Los fallos del turno
+    // viajan ESTRUCTURADOS hasta la superficie: la burbuja
+    // los pinta como tarjeta de error legible (herramienta +
+    // su mensaje real), no escondidos en la contabilidad.
+    // Orden de Luis: un creador — y mañana un usuario — tiene
+    // que poder LEER el error en el chat, sin excavar.
+    fallos: (resultado.hechos?.fallos || []).map((f) => ({
+      nombre: String(f?.nombre || "herramienta"),
+      resumen: String(f?.resumen || "").replace(/\s+/g, " ").slice(0, 300),
+    })),
     // Archivos entregables del turno: la superficie los pinta
     // en la burbuja como chips que abren el archivo con un clic.
     archivos: (resultado.hechos.archivos || []).map((a) => {

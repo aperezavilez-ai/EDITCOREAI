@@ -381,9 +381,55 @@ function hasWord(spaced, token) {
   return token.length >= 4 ? spaced.includes(` ${token}`) : spaced.includes(` ${token} `);
 }
 
+// [AUDITORÍA DE CABLES — 2026-12-01] Puente ES→EN del emparejador:
+// el catálogo de skills trae nombre y descripción en inglés, pero
+// el usuario de EditCoreAI pide en español. Sin puente, el puntaje
+// por tokens solo acertaba por cognados («video», «typescript»):
+// «revisa la seguridad de mi app» activaba skills de video y
+// «quiero una presentación con diapositivas» no activaba ninguna,
+// medido en la auditoría. El puente expande los tokens de la
+// CONSULTA con sus equivalentes en inglés antes de puntuar; las
+// skills no se tocan y el español sigue valiendo por sí mismo.
+const PUENTE_ES_EN = {
+  seguridad: ["security"],
+  rendimiento: ["performance"],
+  presentacion: ["presentation", "slideshow"],
+  presentaciones: ["presentation", "slideshow"],
+  diapositivas: ["slideshow", "slides"],
+  diapositiva: ["slideshow"],
+  errores: ["error", "debugging"],
+  depuracion: ["debugging"],
+  depurar: ["debugging"],
+  pruebas: ["testing", "test"],
+  documentacion: ["documentation"],
+  diseno: ["design"],
+  correo: ["email"],
+  mercadotecnia: ["marketing"],
+  ventas: ["sales", "marketing"],
+  datos: ["data", "database"],
+  imagen: ["image"],
+  imagenes: ["images", "image"],
+  musica: ["music"],
+  pagina: ["page"],
+  sitio: ["site", "web"],
+  codigo: ["code"],
+  revision: ["review"],
+  calidad: ["quality"],
+  arquitectura: ["architecture"],
+  flujo: ["workflow"],
+  flujos: ["workflow"],
+  automatizacion: ["automation"],
+  servidor: ["server"],
+  despliegue: ["deployment", "deploy"],
+  desplegar: ["deploy"],
+  foto: ["photo", "image"],
+  fotos: ["photo", "image"],
+};
+
 function matchSkillsForPrompt(userPrompt = "", allSkills = [], maxSkills = 3) {
-  const queryTokens = [...new Set(spacedWords(userPrompt).trim().split(" "))]
+  const baseTokens = [...new Set(spacedWords(userPrompt).trim().split(" "))]
     .filter((t) => t.length > 2 && !MATCH_STOPWORDS.has(t));
+  const queryTokens = [...new Set([...baseTokens, ...baseTokens.flatMap((t) => PUENTE_ES_EN[t] || [])])];
   if (!queryTokens.length) return [];
 
   const scored = [];
@@ -435,6 +481,21 @@ function assembleSkillsSystemPrompt(activeSkills = []) {
   return sections.join("\n\n");
 }
 
+// [CHAT GENERAL Y SKILLS, 2026-12-04] La skill que el
+// usuario FIJA en una conversación (botón Skills del chat)
+// manda sobre el casamiento automático: entra primera en
+// la lista que se ensambla al prompt, sin duplicar, y el
+// resto conserva su orden. Sin fijada o con un nombre que
+// no existe, la lista queda intacta.
+function aplicarSkillFijada(matched = [], allSkills = [], nombreFijada = "") {
+  const nombre = String(nombreFijada || "").trim();
+  if (!nombre) return matched;
+  const fijada = (allSkills || []).find((s) => s && s.name === nombre);
+  if (!fijada) return matched;
+  const resto = (matched || []).filter((s) => s && s.name !== nombre);
+  return [fijada, ...resto].slice(0, 4);
+}
+
 module.exports = {
   listAllSkills,
   saveSkill,
@@ -442,6 +503,7 @@ module.exports = {
   toggleSkill,
   parseLearnPrompt,
   matchSkillsForPrompt,
+  aplicarSkillFijada,
   assembleSkillsSystemPrompt,
   SKILL_PROMPT_EXTRACT_MAX_CHARS,
   loadSkillBody,

@@ -189,6 +189,7 @@
     adminCreateVoucher: safe((payload) => ledger().adminCreateVoucher(payload || {})),
     adminGrant: safe((payload) => ledger().adminGrantCredits(payload || {})),
     adminSetStatus: safe((payload) => ledger().adminSetStatus(payload || {})),
+    adminDeleteUser: safe((payload) => ledger().adminDeleteUser(payload || {})),
     adminPayments: safe(() => ledger().adminPayments()),
     adminSetTopup: safe((payload) => ledger().adminSetTopup(payload || {})),
     adminSetPaymentLink: safe((payload) => ledger().adminSetPaymentLink(payload || {})),

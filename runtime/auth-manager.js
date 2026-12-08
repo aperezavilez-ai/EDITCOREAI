@@ -368,6 +368,26 @@ class AuthManager extends EventEmitter {
     return res.data;
   }
 
+  /** Registra el uso DIRECTO de ME AI del administrador (el de escritorio, que no pasa por el proxy): el servidor lo anota por llamada con su mismo pricing y cobro 0, para que el consumo interno quede en el control como el de los usuarios. Medir nunca bloquea: el llamador lo dispara sin esperar y traga su error. */
+  async recordAdminUsage({ model = "", tokens_in = 0, tokens_out = 0, cached_tokens = 0 } = {}) {
+    const token = await this.getAccessToken();
+    if (!token) throw new AuthError("NO_SESSION");
+    const res = await this._request("/functions/v1/ai-proxy/v1/admin/record-usage", {
+      token,
+      method: "POST",
+      body: {
+        model: String(model || ""),
+        tokens_in: Math.max(0, Number(tokens_in) || 0),
+        tokens_out: Math.max(0, Number(tokens_out) || 0),
+        cached_tokens: Math.max(0, Number(cached_tokens) || 0),
+      },
+    });
+    if (res.status === 401) throw new AuthError("SESSION_EXPIRED");
+    if (res.status === 403) throw new AuthError("FORBIDDEN");
+    if (!res.ok) throw new AuthError("SERVER", String(res.data?.error?.message || res.status));
+    return res.data;
+  }
+
   async _paymentsRequest(route, method = "GET") {
     const token = await this.getAccessToken();
     if (!token) throw new AuthError("NO_SESSION");

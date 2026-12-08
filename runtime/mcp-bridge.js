@@ -242,9 +242,34 @@ async function invokeTool(projectRoot, input = {}, options = {}) {
     };
   }
   try {
-    const args = input.arguments && typeof input.arguments === "object"
-      ? input.arguments
-      : (input.args && typeof input.args === "object" ? input.args : {});
+    // Los argumentos de la herramienta remota llegan anidados en
+    // "arguments" cuando el modelo respeta el esquema, pero en
+    // vivo (Buzzy upload_file, 2026-12-03) el servidor respondio
+    // "filename and content_length are required" aunque el modelo
+    // los habia enviado: venian SUELTOS junto a serverId/tool (o
+    // como cadena JSON) y aqui se descartaban en silencio, asi que
+    // la herramienta remota recibia {}. Se aceptan las formas que
+    // el modelo realmente emite: objeto en arguments/args/params/
+    // parameters, cadena JSON, o campos planos (todo campo que no
+    // sea de direccion ES un argumento).
+    let args = {};
+    const crudo = input.arguments ?? input.args ?? input.params ?? input.parameters;
+    if (crudo && typeof crudo === "object") {
+      args = crudo;
+    } else if (typeof crudo === "string" && crudo.trim()) {
+      try {
+        const parsed = JSON.parse(crudo);
+        if (parsed && typeof parsed === "object") args = parsed;
+      } catch { /* no era JSON: queda vacio */ }
+    }
+    if (!Object.keys(args).length) {
+      const direccion = new Set(["serverId", "server", "tool", "name", "arguments", "args", "params", "parameters"]);
+      const planos = {};
+      for (const [clave, valor] of Object.entries(input)) {
+        if (!direccion.has(clave)) planos[clave] = valor;
+      }
+      if (Object.keys(planos).length) args = planos;
+    }
     let result;
     if (server.transport === "http" || server.transport === "sse") {
       const { httpCallTool } = require("./mcp-http-client");

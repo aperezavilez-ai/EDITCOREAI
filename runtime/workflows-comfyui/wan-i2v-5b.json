@@ -1,0 +1,151 @@
+{
+  "clases": {
+    "difusion": "UnetLoaderGGUF",
+    "texto": "CLIPLoaderGGUF"
+  },
+  "descripcion": "Wan 2.2 TI2V 5B (GGUF) imagen-a-video para ComfyUI local. Los {{...}} los sustituye el motor antes de encolar. Las clases de los cargadores GGUF vienen de ComfyUI-GGUF. El proyecto puede copiar este archivo a .editcore/workflows/wan-i2v-5b.json y ajustarlo (pasos, cfg, nombres de nodo) sin tocar la app.",
+  "grafo": {
+    "1": {
+      "class_type": "UnetLoaderGGUF",
+      "inputs": {
+        "unet_name": "{{MODELO_DIFUSION}}"
+      }
+    },
+    "10": {
+      "class_type": "VAEDecode",
+      "inputs": {
+        "samples": [
+          "9",
+          0
+        ],
+        "vae": [
+          "3",
+          0
+        ]
+      }
+    },
+    "11": {
+      "class_type": "CreateVideo",
+      "inputs": {
+        "fps": "{{FPS}}",
+        "images": [
+          "10",
+          0
+        ]
+      }
+    },
+    "12": {
+      "class_type": "SaveVideo",
+      "inputs": {
+        "codec": "auto",
+        "filename_prefix": "{{PREFIJO}}",
+        "format": "mp4",
+        "video": [
+          "11",
+          0
+        ]
+      }
+    },
+    "2": {
+      "class_type": "CLIPLoaderGGUF",
+      "inputs": {
+        "clip_name": "{{MODELO_TEXTO}}",
+        "type": "wan"
+      }
+    },
+    "3": {
+      "class_type": "VAELoader",
+      "inputs": {
+        "vae_name": "{{MODELO_VAE}}"
+      }
+    },
+    "4": {
+      "class_type": "LoadImage",
+      "inputs": {
+        "image": "{{IMAGEN}}"
+      }
+    },
+    "5": {
+      "class_type": "CLIPTextEncode",
+      "inputs": {
+        "clip": [
+          "2",
+          0
+        ],
+        "text": "{{PROMPT}}"
+      }
+    },
+    "6": {
+      "class_type": "CLIPTextEncode",
+      "inputs": {
+        "clip": [
+          "2",
+          0
+        ],
+        "text": "{{NEGATIVO}}"
+      }
+    },
+    "7": {
+      "class_type": "WanImageToVideo",
+      "inputs": {
+        "batch_size": 1,
+        "height": "{{ALTO}}",
+        "length": "{{FRAMES}}",
+        "negative": [
+          "6",
+          0
+        ],
+        "positive": [
+          "5",
+          0
+        ],
+        "start_image": [
+          "4",
+          0
+        ],
+        "vae": [
+          "3",
+          0
+        ],
+        "width": "{{ANCHO}}"
+      }
+    },
+    "8": {
+      "class_type": "ModelSamplingSD3",
+      "inputs": {
+        "model": [
+          "1",
+          0
+        ],
+        "shift": 8.0
+      }
+    },
+    "9": {
+      "class_type": "KSampler",
+      "inputs": {
+        "cfg": 5.0,
+        "denoise": 1.0,
+        "latent_image": [
+          "7",
+          2
+        ],
+        "model": [
+          "8",
+          0
+        ],
+        "negative": [
+          "7",
+          1
+        ],
+        "positive": [
+          "7",
+          0
+        ],
+        "sampler_name": "euler",
+        "scheduler": "simple",
+        "seed": "{{SEMILLA}}",
+        "steps": 20
+      }
+    }
+  }
+}

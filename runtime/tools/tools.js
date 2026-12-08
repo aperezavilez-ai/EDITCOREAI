@@ -3214,6 +3214,16 @@ async function execute(name, args, root, allowWrite, helpers = {}) {
       case "symbol_search":
       case "dependency_search":
       case "probe_endpoint":
+      // [ESTUDIO CINEDITCORE] Lecturas del estudio: el director
+      // consulta el estado sin tocar nada.
+      case "estudio_estado":
+      case "estudio_contenido":
+      case "estudio_leer_guion":
+      case "estudio_verificar_activos":
+      case "estudio_cotizar":
+      // [MCP EN EL CHAT — 2026-12-03] Listar las herramientas de los
+      // servidores MCP configurados no muta nada: es lectura.
+      case "mcp_list_tools":
         return await dispatchCapabilityTool(name, a, root, allowWrite, helpers);
       // …y escrituras con la guarda de segunda capa en el case.
       case "clone_web_page":
@@ -3224,6 +3234,30 @@ async function execute(name, args, root, allowWrite, helpers = {}) {
       case "fullstack_deploy":
       case "run_e2e_pipeline":
       case "investigar_ultimos_30_dias":
+      // [ESTUDIO CINEDITCORE] Escrituras del estudio: biblia,
+      // storyboard, anotaciones y montaje del proyecto abierto.
+      case "estudio_cargar_guion":
+      case "estudio_guardar_biblia":
+      case "estudio_guardar_ajustes":
+      case "estudio_registrar_foto":
+      case "estudio_guardar_storyboard":
+      case "estudio_aprobar_storyboard":
+      case "estudio_anotar":
+      case "estudio_montar":
+      case "estudio_reparar_referencias":
+      case "estudio_componer_fotograma":
+      case "estudio_pase_identidad":
+      case "estudio_generar_planes":
+      case "estudio_desglosar_toma":
+      case "estudio_ajustar_clip":
+      case "estudio_autorizar":
+      case "estudio_ejecutar_escena":
+      case "estudio_generar_video_buzzy":
+      case "estudio_generar_video_local":
+      // [MCP EN EL CHAT — 2026-12-03] Invocar una herramienta MCP
+      // puede generar y gastar (p. ej. create_video de Buzzy): es
+      // escritura y pasa por la misma guarda.
+      case "mcp_invoke":
         if (!allowWrite) return { ok: false, error: `${name} requiere modo escritura.` };
         return await dispatchCapabilityTool(name, a, root, allowWrite, helpers);
       default:
@@ -3296,6 +3330,27 @@ const CAPABILITY_PORTED_TOOLS = [
   // la definición registrada nunca llegaba al modelo: la herramienta
   // existía y despachaba, pero era invisible en el turno.
   "investigar_ultimos_30_dias",
+  // [HERRAMIENTAS DEL ESTUDIO CINEDITCORE — 2026-12-02] El mismo
+  // defecto que el de arriba, con las 11 herramientas del estudio:
+  // registradas en el dispatcher desde su puente, pero fuera de
+  // esta lista — el director del chat NO las veía («No dispongo de
+  // una herramienta llamada estudio_anotar», juicio en vivo de
+  // Luis) y el fotograma generado nunca se anotaba en su clip.
+  // La orden de Luis desde el principio: EditCoreAI con TODAS las
+  // herramientas que necesite, siempre.
+  "estudio_estado", "estudio_contenido", "estudio_leer_guion",
+  "estudio_cargar_guion", "estudio_guardar_biblia", "estudio_guardar_ajustes",
+  "estudio_registrar_foto", "estudio_guardar_storyboard", "estudio_aprobar_storyboard",
+  "estudio_anotar", "estudio_montar", "estudio_verificar_activos", "estudio_reparar_referencias",
+  "estudio_componer_fotograma", "estudio_pase_identidad", "estudio_generar_planes", "estudio_desglosar_toma", "estudio_ajustar_clip", "estudio_cotizar", "estudio_autorizar", "estudio_ejecutar_escena", "estudio_generar_video_buzzy", "estudio_generar_video_local",
+  // [HERRAMIENTAS MCP EN EL CHAT — 2026-12-03] El mismo defecto,
+  // tercera vez: mcp_list_tools y mcp_invoke estaban registradas
+  // en el dispatcher de capacidades, pero fuera de esta lista —
+  // el chat no las veia («No tengo una herramienta mcp_list_tools
+  // en mi inventario», juicio en vivo de Luis al conectar Buzzy).
+  // Sin ellas, ningun servidor MCP (Buzzy incluido) existe para el
+  // agente del chat aunque el puente MCP este completo.
+  "mcp_list_tools", "mcp_invoke",
 ];
 try {
   const { ToolDispatcher } = require("../tool-dispatcher");

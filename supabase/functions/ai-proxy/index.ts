@@ -3,6 +3,7 @@
 // de cada respuesta y cobra al usuario el costo real (dólares de panel × panel_usd_rate) multiplicado por el margen configurado.
 // Rutas (compatibles con OpenAI): GET /ai-proxy/v1/models · POST /ai-proxy/v1/chat/completions
 // Solo administrador: GET /ai-proxy/v1/admin/meai-balance (saldo global de ME AI)
+// Solo administrador: POST /ai-proxy/v1/admin/record-usage (medir su uso DIRECTO de escritorio: la app reporta modelo y tokens de cada llamada que hizo sin pasar por este proxy, y aqui se registra con el mismo pricing y el mismo cobro — que para el admin es 0 — para que su consumo interno quede por llamada en el control, no como una resta ciega)
 
 import {
   affordableOutputTokens,
@@ -229,6 +230,27 @@ async function handleMeaiBalance() {
   }), { headers: { "content-type": "application/json" } });
 }
 
+async function handleRecordUsage(req: Request, uid: string) {
+  let body: Record<string, unknown>;
+  try {
+    body = await req.json();
+  } catch {
+    return errorResponse(400, "BAD_REQUEST");
+  }
+  const model = normalizeModelName(body.model);
+  const pricing = await loadPricing();
+  const price = pricing.models.get(model);
+  if (!price) return errorResponse(400, "MODEL_NOT_AVAILABLE");
+  const usage = {
+    prompt_tokens: Math.max(0, Number(body.tokens_in) || 0),
+    completion_tokens: Math.max(0, Number(body.tokens_out) || 0),
+    prompt_tokens_details: { cached_tokens: Math.max(0, Number(body.cached_tokens) || 0) },
+  };
+  if (!usage.prompt_tokens && !usage.completion_tokens) return errorResponse(400, "BAD_REQUEST");
+  await chargeUsage(uid, model, price, pricing.groupRatio, usage);
+  return new Response(JSON.stringify({ ok: true }), { headers: { "content-type": "application/json" } });
+}
+
 async function handleModels(account: Record<string, unknown>) {
   const pricing = await loadPricing();
   const names = allowedModelNames(pricing, account.allowed_models as string[] | null);
@@ -379,7 +401,8 @@ Deno.serve(async (req) => {
   const isModels = req.method === "GET" && path.endsWith("/v1/models");
   const isChat = req.method === "POST" && path.endsWith("/v1/chat/completions");
   const isMeaiBalance = req.method === "GET" && path.endsWith("/v1/admin/meai-balance");
-  if (!isModels && !isChat && !isMeaiBalance) return errorResponse(404, "BAD_REQUEST", "Ruta no encontrada.");
+  const isRecordUsage = req.method === "POST" && path.endsWith("/v1/admin/record-usage");
+  if (!isModels && !isChat && !isMeaiBalance && !isRecordUsage) return errorResponse(404, "BAD_REQUEST", "Ruta no encontrada.");
   if (!UPSTREAM_KEY || !SERVICE_KEY || !SUPABASE_URL) return errorResponse(503, "NOT_CONFIGURED");
 
   const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
@@ -396,9 +419,11 @@ Deno.serve(async (req) => {
   const unlimited = account.is_unlimited === true || account.role === "admin";
   if (isChat && !unlimited && !(Number(account.credits_balance) > 0)) return errorResponse(402, "OUT_OF_CREDITS");
   if (isMeaiBalance && account.role !== "admin") return errorResponse(403, "BAD_REQUEST", "Solo el administrador puede ver el saldo de ME AI.");
+  if (isRecordUsage && account.role !== "admin") return errorResponse(403, "BAD_REQUEST", "Solo el administrador registra su uso directo.");
 
   try {
     if (isMeaiBalance) return await handleMeaiBalance();
+    if (isRecordUsage) return await handleRecordUsage(req, uid);
     return isModels ? await handleModels(account) : await handleChat(req, uid, account);
   } catch (error) {
     console.error("ai-proxy", String(error));

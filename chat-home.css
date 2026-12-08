@@ -2387,6 +2387,11 @@ html[data-theme="azul"] .diff-decision-card {
   padding: 4px 2px 8px;
 }
 
+.ec-btn-action.ec-btn-delete {
+  background: #b3261e !important;
+  padding: 8px 12px;
+}
+
 .ec-settings-logout-wrap {
   margin-top: auto;
   margin-bottom: 8px;

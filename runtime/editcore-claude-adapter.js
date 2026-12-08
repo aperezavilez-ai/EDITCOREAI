@@ -4147,7 +4147,7 @@ ${input.analysisMode ? (isCodeAudit ? `MODO ANALISIS ACTIVO:
       }),
       tool("run_diagnostics", "Ejecuta typecheck/lint del proyecto sobre archivos cambiados.", { files: { type: "array", items: { type: "string" } } }),
       tool("mcp_list_tools", "Lista tools MCP (config global automatica; override opcional por proyecto)."),
-      tool("mcp_invoke", "Invoca tool MCP allowlisted bajo demanda.", { serverId: { type: "string" }, tool: { type: "string" }, arguments: { type: "object" } }, ["serverId", "tool"]),
+      tool("mcp_invoke", "Invoca tool MCP allowlisted bajo demanda. Los parametros de la herramienta remota van DENTRO de \"arguments\" (objeto), nunca sueltos junto a serverId/tool.", { serverId: { type: "string" }, tool: { type: "string" }, arguments: { type: "object" } }, ["serverId", "tool"]),
       tool("connection_status", "Consulta conexiones configuradas (GitHub, Vercel, Supabase, SSH).", { service: { type: "string" } }),
       tool("service_read", "Lee datos de un servicio conectado.", { service: { type: "string" }, method: { type: "string" }, path: { type: "string" } }, ["service"]),
       tool("fetch_url", "Descarga contenido de una URL.", { url: { type: "string" } }, ["url"]),

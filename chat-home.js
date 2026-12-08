@@ -1367,6 +1367,29 @@
         });
       }
       row.append(email, role, bal, action);
+      if (u.role !== "admin" && !u.last_seen_at && !u.last_sign_in_at) {
+        const del = document.createElement("button");
+        del.type = "button";
+        del.className = "ec-btn-action ec-btn-delete";
+        del.textContent = "✕";
+        del.title = `Eliminar a ${u.email} (nunca abrió la app)`;
+        del.addEventListener("click", async () => {
+          if (!confirm(`¿Eliminar a ${u.email}? Nunca abrió la app. Se borra su cuenta y su saldo de regalo (${fmtUsd(u.credits_balance)}). No se puede deshacer.`)) return;
+          const r = await window.editcoreCredits.adminDeleteUser({ email: u.email });
+          if (!r?.ok) {
+            const errs = {
+              USER_HAS_USED_APP: "Esa cuenta ya abrió la app: no se puede eliminar.",
+              USER_HAS_USAGE: "Esa cuenta ya tiene consumo registrado: no se puede eliminar.",
+              CANNOT_DELETE_ADMIN: "No se puede eliminar a un administrador.",
+              CANNOT_DELETE_SELF: "No te puedes eliminar a ti mismo.",
+              USER_NOT_FOUND: "La cuenta ya no existe.",
+            };
+            alert(errs[r?.error] || r?.error || "No se pudo eliminar la cuenta.");
+          }
+          await refreshAdminPanel();
+        });
+        row.appendChild(del);
+      }
       box.appendChild(row);
     }
   }

@@ -3831,15 +3831,40 @@ function renderChatTabs() {
       if (event.target === close || close.contains(event.target)) return;
       switchChatThread(chat.id);
     });
-    close.addEventListener("click", (event) => {
+    close.addEventListener("click", async (event) => {
       event.preventDefault();
       event.stopPropagation();
+      // [LA × TAMBIEN CONFIRMA, 2026-12-07] La × borraba
+      // la pestana al clic, sin preguntar, por el mismo
+      // closeChatThread de la basura: pasa por la misma
+      // confirmacion compartida antes de ejecutar.
+      if (!(await confirmarEliminarChat(chat))) return;
       closeChatThread(chat.id);
     });
 
     tab.append(title, close);
     tabs.appendChild(tab);
   }
+  // [UN SOLO BOTON DE CHAT NUEVO, 2026-12-04] Dentro de un
+  // chat general, «+ General» se oculta: ahi el «+» ya crea
+  // generales (createNewChatThread delega). El boton solo
+  // aparece dentro de un proyecto, donde es la puerta al
+  // general sin salir del proyecto (observacion de Luis).
+  const btnGeneral = $("chatGeneralBtn");
+  if (btnGeneral) btnGeneral.hidden = Boolean(p && !p.projectRoot);
+  // [UNA SOLA ENTRADA DE CREACION, 2026-12-07] En la
+  // cabecera de un proyecto convivian dos puertas para
+  // crear chats: el «+» (chat del proyecto) y «+ General»
+  // (chat sin proyecto), y Luis las ve como la misma
+  // opcion repetida. Queda UNA visible por contexto, con
+  // el mismo predicado: dentro de un proyecto manda
+  // «+ General» y el «+» pelado se oculta; dentro de un
+  // general manda el «+» — ahi es la unica puerta y crea
+  // generales hermanos delegando — y «+ General» se
+  // oculta, como ya era la regla. El «+» no muere: su
+  // funcion dentro de un general sigue viva.
+  const btnNuevo = $("newChatBtn");
+  if (btnNuevo) btnNuevo.hidden = !Boolean(p && !p.projectRoot);
 }
 
 function renderChatThreadSelect() {
@@ -3853,16 +3878,21 @@ function createProjectlessChatThread() {
   // con carpeta — teniendo proyectos guardados no había forma de abrir en
   // blanco, aunque el motor soporta conversar sin carpeta desde la v4.6.2.
   // Aquí el registro nace con projectRoot "" y queda activo.
+  // [CHAT GENERAL VISIBLE, 2026-12-04] Cada chat general nace
+  // con su numero («General 2», «General 3»...): si todos se
+  // llamaran «Chat 1» con el mismo saludo, abrir uno nuevo
+  // pareceria que el boton no hace nada (juicio en vivo).
+  const numeroGeneral = state.projects.filter((p) => !p.projectRoot).length + 1;
   const chat = {
     id: uid(),
-    title: "Chat 1",
+    title: `General ${numeroGeneral}`,
     messages: [],
     createdAt: Date.now(),
     updatedAt: Date.now(),
   };
   const project = {
     id: uid(),
-    title: "Nuevo chat",
+    title: `General ${numeroGeneral}`,
     mode: state.mode,
     model: PROVIDERS[state.mode]?.model || "claude-sonnet-4.6",
     messages: chat.messages,
@@ -3905,7 +3935,66 @@ function createProjectlessChatThread() {
   return chat;
 }
 
+function agregarChatGeneral() {
+  // [CHAT GENERAL COMO PESTANA, 2026-12-04] Si ya estas en
+  // un chat sin proyecto, + General agrega la conversacion
+  // COMO PESTANA HERMANA en la misma barra (antes creaba
+  // otro proyecto de un solo chat y la barra se re-pintaba
+  // igual con otro numero: parecia la misma pestana
+  // renombrada y la anterior desaparecia de la vista).
+  // Solo desde un proyecto con carpeta nace el primer
+  // general, con su propio registro sin proyecto.
+  const project = activeProject();
+  if (!project || project.projectRoot) return createProjectlessChatThread();
+  ensureProjectChats(project);
+  let maxN = 0;
+  for (const c of project.chats) {
+    const m = /^General (\d+)$/.exec(String(c.title || ""));
+    if (m) maxN = Math.max(maxN, Number(m[1]));
+  }
+  if (!maxN && project.chats.length) maxN = project.chats.length;
+  const chat = {
+    id: uid(),
+    title: `General ${maxN + 1}`,
+    messages: [],
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  };
+  try {
+    const outC = activeChat(project);
+    if (outC && outC.id !== chat.id) stashLiveThinkingCards(project.id, outC.id);
+  } catch { /* ignore */ }
+  project.chats.unshift(chat);
+  project.activeChatId = chat.id;
+  project.messages = chat.messages;
+  project.updatedAt = Date.now();
+  state.history = [];
+  state.attachments = [];
+  saveProjects();
+  renderProjects();
+  renderChatTabs();
+  $("feed").replaceChildren();
+  if (document.body.dataset.appMode !== "chat") {
+    append("assistant", "Bienvenido a EditCoreAI. ¿Qué haremos hoy?", null, false);
+  }
+  renderAttachments();
+  renderPromptQueue();
+  scrollFeedToBottom();
+  refreshUndoAgentRunButton();
+  if ($("projectPathLabel")) $("projectPathLabel").textContent = "Sin proyecto";
+  $("status").textContent = "Chat sin proyecto";
+  try { window.dispatchEvent(new CustomEvent("editcore:chats-updated", { detail: { activeChatId: chat.id, projectId: project.id } })); } catch {}
+  return chat;
+}
+
 function createNewChatThread() {
+  // [UN SOLO BOTON DE CHAT NUEVO, 2026-12-04] El «+» es
+  // sensible al contexto: dentro de un chat general crea
+  // otro general (antes pasaba por ensureProject() y
+  // amarraba el chat nuevo al primer proyecto con
+  // carpeta: por eso hizo falta el boton «+ General»).
+  const activo = activeProject();
+  if (activo && !activo.projectRoot) return agregarChatGeneral();
   const project = ensureProject();
   ensureProjectChats(project);
   const chat = {
@@ -4063,6 +4152,9 @@ async function switchChatThread(chatId, targetProjectId = "") {
       const bubble = append(message.role, message.content, message.usage, false, null, message.images || [], message.documents || []);
       if (Array.isArray(message.archivos) && message.archivos.length && typeof pintarArchivosEntregados === "function") {
         pintarArchivosEntregados(bubble, message.archivos, project.projectRoot);
+      }
+      if (Array.isArray(message.fallos) && message.fallos.length && typeof pintarFallosDelTurno === "function") {
+        pintarFallosDelTurno(bubble, message.fallos);
       }
     }
   }
@@ -4802,9 +4894,11 @@ function renderWelcomeRecents() {
     pathEl.textContent = String(project.projectRoot || "");
     row.append(name, pathEl);
     row.addEventListener("click", () => {
-      selectProject(project.id).catch((error) => {
-        $("status").textContent = error?.message || String(error);
-      });
+      selectProject(project.id)
+        .then(() => estudioAbrirSiEsProduccion())
+        .catch((error) => {
+          $("status").textContent = error?.message || String(error);
+        });
     });
     host.appendChild(row);
   }
@@ -5502,11 +5596,12 @@ function buildVisualEditScript() {
 })()`;
 }
 
-// Los DOS botones (barra del Navegador y barra bajo el cuadro
-// del chat, donde Luis lo busca por costumbre de Lovable)
-// reflejan el mismo estado.
+// El botón vive en la barra del Navegador, su casa. (El
+// duplicado de la barra del chat salió el 2026-12-04: ahí
+// no hay vista previa que editar y el botón no hacía
+// nada; su lugar lo ocupa el botón Skills.)
 function reflejarEstadoVisualEdit() {
-  for (const id of ["visualEditBtn", "visualEditBtnChat"]) {
+  for (const id of ["visualEditBtn"]) {
     const b = $(id);
     if (!b) continue;
     b.classList.toggle("activo", visualEditActivo);
@@ -6145,6 +6240,7 @@ async function pickProject() {
   const project = projectForRoot(picked);
   await selectProject(project.id);
   localStorage.setItem("editcore-project-root", picked);
+  await estudioAbrirSiEsProduccion();
 }
 
 function findCatalogProjectByName(name) {
@@ -8468,6 +8564,160 @@ function renderMarkdown(text, { fromUser = false } = {}) {
     .replace(/^(.*)$/s, "<p>$1</p>");
 }
 
+// [TARJETAS DEL DIRECTOR, 2026-12-02] El director de
+// CineditCore pregunta con tarjetas tocables, como en
+// Buzzy: emite un bloque cercado ```tarjeta con un JSON y
+// el chat lo convierte en botones. La respuesta viaja
+// como un mensaje normal del usuario (send(texto)), asi
+// la confirmacion queda escrita en la conversacion y el
+// director la guarda en el estado con
+// estudio_guardar_ajustes. La tarjeta se construye solo
+// con createElement/textContent: el JSON del modelo
+// nunca entra como HTML.
+const TARJETA_CHAT_TIPOS = new Set(["opciones", "especificaciones", "estilos"]);
+
+function tarjetaChatTexto(valor, max) {
+  return String(valor ?? "").trim().slice(0, max);
+}
+
+function parseTarjetaChat(raw) {
+  let datos;
+  try { datos = JSON.parse(String(raw || "")); } catch { return null; }
+  if (!datos || !TARJETA_CHAT_TIPOS.has(datos.tipo)) return null;
+  const titulo = tarjetaChatTexto(datos.titulo, 80);
+  if (datos.tipo === "especificaciones") {
+    const grupos = (Array.isArray(datos.grupos) ? datos.grupos : []).slice(0, 5).map((g) => ({
+      clave: tarjetaChatTexto(g?.clave, 40),
+      opciones: (Array.isArray(g?.opciones) ? g.opciones : []).slice(0, 6).map((o) => tarjetaChatTexto(o, 30)).filter(Boolean),
+      elegida: tarjetaChatTexto(g?.elegida, 30),
+    })).filter((g) => g.clave && g.opciones.length);
+    return grupos.length ? { tipo: datos.tipo, titulo, grupos } : null;
+  }
+  if (datos.tipo === "estilos") {
+    const opciones = (Array.isArray(datos.opciones) ? datos.opciones : []).slice(0, 6).map((o) => ({
+      nombre: tarjetaChatTexto(o?.nombre, 40),
+      descripcion: tarjetaChatTexto(o?.descripcion, 120),
+    })).filter((o) => o.nombre);
+    return opciones.length ? { tipo: datos.tipo, titulo, opciones } : null;
+  }
+  const opciones = (Array.isArray(datos.opciones) ? datos.opciones : []).slice(0, 8).map((o) => tarjetaChatTexto(o, 80)).filter(Boolean);
+  return opciones.length ? { tipo: datos.tipo, titulo, opciones } : null;
+}
+
+function responderTarjetaChat(tarjetaEl, texto) {
+  if (!tarjetaEl || tarjetaEl.classList.contains("respondida")) return;
+  tarjetaEl.classList.add("respondida");
+  tarjetaEl.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+  send(texto);
+}
+
+function construirTarjetaChat(datos) {
+  const tarjeta = document.createElement("div");
+  tarjeta.className = `chat-tarjeta tipo-${datos.tipo}`;
+  if (datos.titulo) {
+    const titulo = document.createElement("div");
+    titulo.className = "chat-tarjeta-titulo";
+    titulo.textContent = datos.titulo;
+    tarjeta.appendChild(titulo);
+  }
+  if (datos.tipo === "especificaciones") {
+    const selecciones = new Map();
+    for (const grupo of datos.grupos) {
+      selecciones.set(grupo.clave, grupo.opciones.includes(grupo.elegida) ? grupo.elegida : grupo.opciones[0]);
+      const fila = document.createElement("div");
+      fila.className = "chat-tarjeta-grupo";
+      const clave = document.createElement("span");
+      clave.className = "chat-tarjeta-clave";
+      clave.textContent = grupo.clave;
+      fila.appendChild(clave);
+      const ops = document.createElement("div");
+      ops.className = "chat-tarjeta-opciones";
+      for (const opcion of grupo.opciones) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "chat-tarjeta-opcion" + (selecciones.get(grupo.clave) === opcion ? " elegida" : "");
+        b.textContent = opcion;
+        b.addEventListener("click", () => {
+          selecciones.set(grupo.clave, opcion);
+          ops.querySelectorAll("button").forEach((x) => x.classList.toggle("elegida", x === b));
+        });
+        ops.appendChild(b);
+      }
+      fila.appendChild(ops);
+      tarjeta.appendChild(fila);
+    }
+    const continuar = document.createElement("button");
+    continuar.type = "button";
+    continuar.className = "chat-tarjeta-continuar";
+    continuar.textContent = "Continuar";
+    continuar.addEventListener("click", () => {
+      responderTarjetaChat(tarjeta, datos.grupos.map((g) => `${g.clave}: ${selecciones.get(g.clave)}`).join(" · "));
+    });
+    tarjeta.appendChild(continuar);
+    return tarjeta;
+  }
+  const ops = document.createElement("div");
+  ops.className = "chat-tarjeta-opciones";
+  const opciones = datos.tipo === "estilos"
+    ? [
+        ...datos.opciones.map((o) => ({ texto: o.nombre, detalle: o.descripcion })),
+        { texto: "Subir mi referencia de estilo", detalle: "Adjunta tu imagen con el clip del chat" },
+      ]
+    : datos.opciones.map((o) => ({ texto: o, detalle: "" }));
+  for (const opcion of opciones) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "chat-tarjeta-opcion";
+    const nombre = document.createElement("span");
+    nombre.className = "chat-tarjeta-nombre";
+    nombre.textContent = opcion.texto;
+    b.appendChild(nombre);
+    if (opcion.detalle) {
+      const detalle = document.createElement("span");
+      detalle.className = "chat-tarjeta-detalle";
+      detalle.textContent = opcion.detalle;
+      b.appendChild(detalle);
+    }
+    b.addEventListener("click", () => responderTarjetaChat(tarjeta, opcion.texto));
+    ops.appendChild(b);
+  }
+  tarjeta.appendChild(ops);
+  return tarjeta;
+}
+
+function hidratarTarjetasEn(raiz) {
+  if (!raiz || typeof raiz.querySelectorAll !== "function") return;
+  raiz.querySelectorAll("code.language-tarjeta").forEach((code) => {
+    const datos = parseTarjetaChat(code.textContent);
+    if (!datos) return;
+    const tarjeta = construirTarjetaChat(datos);
+    (code.closest("pre") || code).replaceWith(tarjeta);
+  });
+}
+
+let observadorTarjetasChat = null;
+function asegurarObservadorTarjetas() {
+  if (observadorTarjetasChat || typeof MutationObserver !== "function") return;
+  const feed = document.getElementById("feed");
+  if (!feed) return;
+  observadorTarjetasChat = new MutationObserver((mutaciones) => {
+    const mensajes = new Set();
+    for (const m of mutaciones) {
+      const nodo = m.target?.nodeType === 1 ? m.target : m.target?.parentElement;
+      const msg = nodo?.closest ? nodo.closest(".msg") : null;
+      if (msg) mensajes.add(msg);
+      m.addedNodes?.forEach((n) => {
+        if (n.nodeType === 1) {
+          if (n.classList?.contains("msg")) mensajes.add(n);
+          n.querySelectorAll?.(".msg").forEach((x) => mensajes.add(x));
+        }
+      });
+    }
+    mensajes.forEach((msg) => hidratarTarjetasEn(msg));
+  });
+  observadorTarjetasChat.observe(feed, { childList: true, subtree: true, characterData: true });
+}
+
 function append(role, text, usage, scroll = true, elapsedSeconds = null, images = [], documents = []) {
   const item = document.createElement("article");
   item.className = `msg ${role}`;
@@ -8481,6 +8731,8 @@ function append(role, text, usage, scroll = true, elapsedSeconds = null, images 
   body.innerHTML = renderMarkdown(repairMojibakeText(String(text || "")), { fromUser: role === "user" });
 
   item.append(header, body);
+  asegurarObservadorTarjetas();
+  if (role !== "user") hidratarTarjetasEn(item);
 
   if (usage && usageMetaText(usage)) {
     const meta = document.createElement("div");
@@ -8557,7 +8809,7 @@ function appendMessage(role, text, usage = { local_response: true }, target = nu
 // se conserva la conducta histórica contra el chat activo. Si el
 // chat de origen ya no existe, el resolvedor puro cae al activo
 // (respaldo declarado en runtime/chat-turn-ownership.js).
-function rememberMessage(role, content, usage, images = [], documents = [], target = null, archivos = []) {
+function rememberMessage(role, content, usage, images = [], documents = [], target = null, archivos = [], fallos = []) {
   let project = null;
   let chat = null;
   const Ownership = window.EditCoreChatTurnOwnership;
@@ -8597,7 +8849,7 @@ function rememberMessage(role, content, usage, images = [], documents = [], targ
   if (role === "assistant" && typeof stripAgentToolXml === "function") {
     cleanedContent = stripAgentToolXml(cleanedContent, { trim: false });
   }
-  const entry = { role, content: cleanedContent, usage: usage || null, images, documents, archivos: Array.isArray(archivos) ? archivos : [] };
+  const entry = { role, content: cleanedContent, usage: usage || null, images, documents, archivos: Array.isArray(archivos) ? archivos : [], fallos: Array.isArray(fallos) ? fallos : [] };
   chat.messages.push(entry);
   // [EDITCORE-INTEGRAL-B7] project.messages / state.history /
   // state.activeProjectId solo se sincronizan si el destino es el
@@ -10479,14 +10731,50 @@ function finalizeThinkingAsAssistant(thinking, text, usage, elapsedSeconds, opti
 // adjuntos de un chat) — al darle clic, el archivo baja a la
 // carpeta de Descargas del usuario vía editcoreProject
 // .downloadFile, sin cazarlo en el Explorador ni copiar rutas.
+// [VIDEO SIN CONTROLES DEL NAVEGADOR, 2026-12-03] Los
+// controles nativos de Chromium pintan su propio menu
+// (los tres puntos) cuyas opciones no funcionan dentro de
+// la app — juicio en vivo de Luis sobre la tarjeta del
+// clip. Los videos de la casa se manejan a la manera de la
+// app: un clic reproduce o pausa, y la descarga vive en el
+// boton «Descargar» que acompana a cada video.
+function videoClicReproducir(v) {
+  if (!v) return;
+  v.removeAttribute("controls");
+  v.style.cursor = "pointer";
+  v.title = "Clic para reproducir o pausar";
+  v.addEventListener("click", () => {
+    if (v.paused) { const p = v.play(); if (p && typeof p.catch === "function") p.catch(() => {}); }
+    else v.pause();
+  });
+}
+
+// [HOVER DE BUZZY, 2026-12-05] En el canvas de cine, el
+// clip se reproduce al pasar el cursor por encima (sin
+// sonido) y al retirarlo se pausa y vuelve al inicio,
+// como en el area de trabajo de Buzzy (pedido de Luis);
+// el clic sigue alternando reproducir/pausar.
+function videoHoverReproducir(v) {
+  if (!v) return;
+  videoClicReproducir(v);
+  v.title = "Pasa el cursor para verlo · clic para reproducir o pausar";
+  v.addEventListener("mouseenter", () => { const p = v.play(); if (p && typeof p.catch === "function") p.catch(() => {}); });
+  v.addEventListener("mouseleave", () => { v.pause(); try { v.currentTime = 0; } catch { /* aun sin metadata */ } });
+}
+
 function pintarArchivosEntregados(contenedor, archivos, projectRoot) {
   if (!contenedor || !Array.isArray(archivos) || !archivos.length) return;
-  // Solo documentos exportables (PDF, Word, Excel, CSV, ZIP).
+  // Documentos exportables (PDF, Word, Excel, CSV, ZIP) y, desde
+  // el rediseno de la sesion de cine (2026-12-02), tambien los
+  // medios generados (video e imagen): un clip que el agente
+  // entrega en el chat tiene que poder REPRODUCIRSE en su tarjeta
+  // y descargarse desde ella — antes el filtro dejaba el video
+  // fuera y la tarjeta ni existia (juicio de Luis en vivo).
   // Los archivos de código del proyecto (.ts, .tsx, .js, .json, etc.) se escriben
   // directamente a disco en la raíz y NUNCA se ofrecen como descargas de chat.
   const entregablesValidos = archivos.filter((a) => {
     const p = String(a?.path || a?.nombre || "").toLowerCase();
-    return /\.(?:pdf|docx?|xlsx?|csv|zip)$/i.test(p);
+    return /\.(?:pdf|docx?|xlsx?|csv|zip|mp4|webm|mov|jpe?g|png|webp)$/i.test(p);
   });
   if (!entregablesValidos.length) return;
   const root = String(projectRoot || state.projectRoot || "").trim();
@@ -10498,9 +10786,25 @@ function pintarArchivosEntregados(contenedor, archivos, projectRoot) {
     const nombre = String(archivo?.nombre || "").trim() || rel.split(/[\\/]/).pop() || rel;
     const fila = document.createElement("div");
     fila.className = "msg-attachment msg-attachment--entregado";
+    if (/\.(?:mp4|webm|mov)$/i.test(rel)) {
+      const v = document.createElement("video");
+      v.className = "msg-attachment-video";
+      videoClicReproducir(v);
+      v.preload = "metadata";
+      v.src = estudioUrlImagen(rel);
+      fila.appendChild(v);
+    } else if (/\.(?:jpe?g|png|webp)$/i.test(rel)) {
+      const im = document.createElement("img");
+      im.className = "msg-attachment-img";
+      im.src = estudioUrlImagen(rel);
+      im.alt = nombre;
+      im.title = "Haz clic para ampliar la imagen";
+      im.addEventListener("click", () => openImageLightbox(estudioUrlImagen(rel), nombre));
+      fila.appendChild(im);
+    }
     const etiqueta = document.createElement("span");
     etiqueta.className = "msg-attachment-nombre";
-    etiqueta.textContent = Number.isFinite(archivo?.bytes) ? `📄 ${nombre} · ${archivo.bytes} bytes` : `📄 ${nombre}`;
+    etiqueta.textContent = Number.isFinite(archivo?.bytes) ? `${/\.(?:mp4|webm|mov)$/i.test(rel) ? "🎬" : /\.(?:jpe?g|png|webp)$/i.test(rel) ? "🖼" : "📄"} ${nombre} · ${archivo.bytes} bytes` : `📄 ${nombre}`;
     etiqueta.title = rel;
     fila.appendChild(etiqueta);
     const descargar = document.createElement("button");
@@ -10514,15 +10818,55 @@ function pintarArchivosEntregados(contenedor, archivos, projectRoot) {
       try {
         await window.editcoreProject.downloadFile({ projectRoot: root, path: rel });
         descargar.textContent = "✓ En Descargas";
-      } catch {
+      } catch (e) {
         descargar.disabled = false;
         descargar.textContent = "Descargar (reintentar)";
+        descargar.title = mensajeErrorIpc(e);
       }
     });
     fila.appendChild(descargar);
     caja.appendChild(fila);
   }
   if (caja.childElementCount) contenedor.appendChild(caja);
+}
+
+// [ERRORES A LA VISTA, 2026-12-03] Los fallos de herramientas
+// del turno se pintan EN la burbuja, como tarjeta de error
+// legible: que herramienta fallo y su mensaje real, en
+// lenguaje llano. Nada de excavar en una «contabilidad»
+// escondida (orden de Luis: ni el creador ni un usuario
+// futuro deberia necesitar un mapa para leer un error).
+// [ERROR VISIBLE, 2026-12-03] El mensaje real de un IPC
+// que falla, sin el envoltorio de Electron («Error
+// invoking remote method ...»): los botones de Descargar
+// lo muestran en vez de tragarselo tras un «reintentar».
+function mensajeErrorIpc(e) {
+  const crudo = String(e?.message || e || "sin detalle");
+  const limpio = crudo.replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/, "").trim();
+  return limpio || crudo;
+}
+
+function pintarFallosDelTurno(contenedor, fallos) {
+  if (!contenedor || !Array.isArray(fallos) || !fallos.length) return;
+  const caja = document.createElement("div");
+  caja.className = "msg-fallos-turno";
+  const titulo = document.createElement("div");
+  titulo.className = "msg-fallos-titulo";
+  titulo.textContent = fallos.length === 1 ? "Un error en este turno:" : `${fallos.length} errores en este turno:`;
+  caja.appendChild(titulo);
+  for (const f of fallos) {
+    const fila = document.createElement("div");
+    fila.className = "msg-fallo";
+    const nombre = document.createElement("strong");
+    nombre.className = "msg-fallo-nombre";
+    nombre.textContent = String(f?.nombre || "herramienta");
+    const resumen = document.createElement("span");
+    resumen.className = "msg-fallo-resumen";
+    resumen.textContent = String(f?.resumen || "sin detalle");
+    fila.append(nombre, document.createTextNode(" — "), resumen);
+    caja.appendChild(fila);
+  }
+  contenedor.appendChild(caja);
 }
 
 function removeThinking(item = null) {
@@ -14019,6 +14363,10 @@ function buildPromptJob(prompt) {
     // global): sus corridas se declaran "projectless" para que el proceso
     // principal NUNCA les herede el último workspace abierto.
     projectlessConversation: Boolean(project && !String(project.projectRoot || "").trim() && !String(state.projectRoot || "").trim()),
+    // [CHAT GENERAL Y SKILLS, 2026-12-04] La skill fijada
+    // por el usuario en ESTA conversación (botón Skills):
+    // el proceso principal la pone primera en el prompt.
+    skillFijada: (activeChat(project)?.skillFijada || ""),
     projectId: activeProject()?.id || "",
     // El chat donde nació el trabajo: la concurrencia entre escritores
     // se arbitra POR CHAT (ver canLaunchParallelAgent).
@@ -14406,6 +14754,15 @@ async function processPromptQueue() {
       if (!activePromptRequests.size && !promptQueue.length) promptProcessorRunning = false;
       renderPromptQueue();
       setRunningControls();
+      // [TABLERO VIVO, 2026-12-02] Si CineditCore esta
+      // abierto, el tablero se refresca solo al cerrar el
+      // turno: lo que el director crea en el chat aterriza
+      // en el lienzo al momento, sin refresco manual. El
+      // boton Actualizar del lienzo quedo mudo a los ojos
+      // de Luis porque el repintado era identico o el
+      // cambio aun no llegaba; el tablero vivo lo resuelve
+      // de raiz.
+      if (!$("estudioPanel")?.hidden) cargarEstudio().catch(() => {});
       processPromptQueue().catch((error) => { $("status").textContent = error?.message || String(error); });
     });
     activePromptTasks.set(job.id, task);
@@ -15139,6 +15496,7 @@ async function executePromptJob(job) {
       // [KERNEL-NUEVO v5.2.7] Los archivos que el turno creó se
       // entregan EN esta burbuja (Abrir / Mostrar en carpeta).
       pintarArchivosEntregados(burbujaFinalAgente, result.archivos, job.projectRoot);
+      pintarFallosDelTurno(burbujaFinalAgente, result.fallos);
       if (result.usage) recordUsage(result.usage);
       notifyVoiceAssistant(finalText);
       const report = result.report || {};
@@ -15262,10 +15620,11 @@ async function executePromptJob(job) {
       // [KERNEL-NUEVO v5.2.7] Los archivos que el turno creó se
       // entregan EN esta burbuja (Abrir / Mostrar en carpeta).
       pintarArchivosEntregados(burbujaChat, result.archivos, job.projectRoot);
+      pintarFallosDelTurno(burbujaChat, result.fallos);
 
       // [EDITCORE-INTEGRAL-B7] Éxito de CHAT: persiste en el chat de
       // origen del trabajo, aunque el visible ahora sea otro.
-      rememberMessage("assistant", accumulated || result.text, result.usage, [], [], turnTarget, result.archivos);
+      rememberMessage("assistant", accumulated || result.text, result.usage, [], [], turnTarget, result.archivos, result.fallos);
       if (result.usage) recordUsage(result.usage);
       notifyVoiceAssistant(accumulated || result.text || result?.text);
       updateStatus();
@@ -17824,10 +18183,33 @@ if (window.editcoreProject.onUiCommand) {
   });
 }
 $("newChatBtn")?.addEventListener("click", () => createNewChatThread());
-$("closeActiveChatBtn")?.addEventListener("click", () => {
+// [CONFIRMACION DE BORRADO DE CHAT, 2026-12-07] Una sola
+// copia de la pregunta antes de borrar: closeChatThread
+// elimina el chat del registro y del disco con toda su
+// conversacion — no hay vuelta atras — y hay DOS caminos
+// que llegan a el: el bote de basura y la «×» de cada
+// pestana. Ambos pasan por este mismo dialogo de la app
+// (el mismo de deshacer corrida y de crear commit);
+// cancelar no borra nada.
+async function confirmarEliminarChat(chat) {
+  const titulo = String(chat?.title || "").trim() || "actual";
+  const mensaje = `Se eliminará el chat «${titulo}» con toda su conversación. Esta acción no se puede deshacer.`;
+  if (window.editcoreWindow?.confirmDialog) {
+    return Boolean(await window.editcoreWindow.confirmDialog("Eliminar chat", mensaje, "Eliminar", "Cancelar"));
+  }
+  return typeof window.confirm === "function" ? window.confirm(mensaje) : false;
+}
+
+$("closeActiveChatBtn")?.addEventListener("click", async () => {
   const project = activeProject();
-  const id = project?.activeChatId || activeChat(project)?.id;
-  if (id) closeChatThread(id);
+  const chat = activeChat(project);
+  const id = project?.activeChatId || chat?.id;
+  if (!id) return;
+  // [BASURA CON CONFIRMACION, 2026-12-07] El bote borraba
+  // el chat al clic, sin preguntar: pasa por la
+  // confirmacion compartida antes de ejecutar.
+  if (!(await confirmarEliminarChat(chat))) return;
+  closeChatThread(id);
 });
 
 $("restoreSnapshotBtn")?.addEventListener("click", () => {
@@ -17852,6 +18234,1983 @@ $("welcomeNewBtn")?.addEventListener("click", () => {
 $("welcomeChatBtn")?.addEventListener("click", () => {
   createProjectlessChatThread();
 });
+
+// [PANEL DE VIDEO — FASE A, 2026-12-01] Estudio de Video: la
+// produccion vive en el panel, no en el chat. El panel lee y
+// guarda el estado del proyecto por el puente editcoreEstudio;
+// los botones «Pedir al agente» dejan la instruccion exacta en el
+// chat del proyecto (el agente crea los productos y actualiza
+// .editcore/estudio.json; el panel los presenta y custodia la
+// aprobacion del storyboard).
+const estudioApi = () => (typeof window !== "undefined" ? window.editcoreEstudio : null);
+let estudioResumenActual = null;
+
+// [RUTEO POR TIPO DE PROYECTO, 2026-12-01] Un proyecto con
+// produccion de CineditCore iniciada (guion oficial, biblia o
+// clips en su estado) abre EN CineditCore, no en el IDE: cada
+// proyecto entra por la sesion a la que corresponde (regla de
+// Luis al ver VIOLETA abrirse como codigo desde Recientes).
+// El IDE sigue a un clic con <<Volver>>.
+async function estudioAbrirSiEsProduccion() {
+  const api = estudioApi();
+  const root = String(state.projectRoot || "").trim();
+  if (!api || !root || typeof api.resumen !== "function") return false;
+  try {
+    const r = await api.resumen({ root });
+    const e = r?.estado || {};
+    // [RUTEO POR IDENTIDAD] La identidad de cine manda: el
+    // marcador .editcore/cine.json sobrevive a <<empezar de
+    // cero>>; el estado solo es el respaldo.
+    const esProduccion = r?.esCine === true || Boolean(e.guion) || (e.biblia || []).length > 0 || (e.storyboard?.clips || []).length > 0;
+    if (esProduccion) {
+      mostrarPanelEstudio();
+      return true;
+    }
+  } catch { /* sin estado legible: apertura normal en el IDE */ }
+  return false;
+}
+
+// [PANTALLA PARTIDA TIPO BUZZY, 2026-12-02] La vista de
+// cine es UNA sola pantalla: la conversacion a la
+// izquierda y el lienzo a la derecha. Al abrir, la columna
+// del chat (cola, plan, feed y composer, con sus listeners
+// y su estado) SE MUEVE al hueco del panel; al cerrar,
+// vuelve exacta a su sitio en el IDE. Mover nodos conserva
+// listeners e historial: es la misma conversacion.
+const ESTUDIO_CHAT_IDS = ["chatTabsBar", "promptQueue", "agentPlanPanel", "feed", "chatForm"];
+let estudioChatRespaldo = null;
+function estudioMoverChatAlPanel() {
+  const slot = $("estudioChatSlot");
+  if (!slot || estudioChatRespaldo) return;
+  estudioChatRespaldo = [];
+  for (const id of ESTUDIO_CHAT_IDS) {
+    const el = $(id);
+    if (!el) continue;
+    estudioChatRespaldo.push({ el, padre: el.parentNode, siguiente: el.nextSibling });
+    slot.appendChild(el);
+  }
+}
+function estudioRestaurarChat() {
+  if (!estudioChatRespaldo) return;
+  // Al reves de la mudanza: cada nodo vuelve ANTES de su
+  // siguiente grabado, y ese siguiente puede ser otro nodo
+  // movido (la barra de chats apunta a promptQueue): en
+  // orden inverso, cuando un nodo vuelve, su referencia ya
+  // esta en casa.
+  for (const { el, padre, siguiente } of [...estudioChatRespaldo].reverse()) {
+    if (padre) padre.insertBefore(el, siguiente);
+  }
+  estudioChatRespaldo = null;
+}
+
+function mostrarPanelEstudio() {
+  const panel = $("estudioPanel");
+  if (!panel) return;
+  // [IDENTIDAD DE CINE] Abrir CineditCore sobre un proyecto
+  // lo marca como proyecto de cine para siempre: el ruteo
+  // lo reconocera aunque la produccion se limpie.
+  const api0 = estudioApi();
+  const root0 = String(state.projectRoot || "").trim();
+  if (api0 && root0 && typeof api0.marcarCine === "function") {
+    api0.marcarCine({ root: root0 }).catch(() => { /* marcar es best-effort */ });
+  }
+  hideWelcomeScreen();
+  panel.hidden = false;
+  panel.setAttribute("aria-hidden", "false");
+  estudioMoverChatAlPanel();
+  cargarEstudio()
+    .then(() => { document.querySelector(".estudio-card.actual")?.scrollIntoView({ block: "start" }); })
+    .catch((err) => { $("status").textContent = err?.message || String(err); });
+}
+
+function cerrarPanelEstudio() {
+  const panel = $("estudioPanel");
+  if (!panel) return;
+  estudioRestaurarChat();
+  panel.hidden = true;
+  panel.setAttribute("aria-hidden", "true");
+}
+
+async function cargarEstudio() {
+  const api = estudioApi();
+  const root = String(state.projectRoot || "").trim();
+  if (!api || !root) return;
+  // [BLINDAJE DEL RUTEO - INAMOVIBLE, orden de Luis
+  // 2026-12-02] Cada carga del panel reafirma la identidad
+  // de cine del proyecto abierto y la VERIFICA contra el
+  // resumen: si tras marcar el resumen sigue sin reconocer
+  // al proyecto como de cine, el panel lo dice en voz alta
+  // en la barra de estado. Nada de fallos silenciosos: el
+  // ruteo Recientes -> CineditCore depende de este marcador
+  // y su bateria (P-10 + superficie) corre en cada paquete.
+  if (typeof api.marcarCine === "function") {
+    await api.marcarCine({ root }).catch(() => { /* la verificacion de abajo lo delata */ });
+  }
+  const r = await api.resumen({ root });
+  if (!r?.ok) return;
+  if (r.esCine !== true) {
+    const st = $("status");
+    if (st) st.textContent = "Aviso: este proyecto no quedo marcado como de cine; el ruteo a CineditCore puede fallar.";
+  }
+  estudioResumenActual = r;
+  renderTableroEstudio(r);
+  // Sin guion oficial: detectar guiones que ya viven en el
+  // proyecto y ofrecerlos con un clic (nadie busca archivos).
+  const det = $("estudioGuionDetectado");
+  if (det) {
+    det.replaceChildren();
+    if (!r.estado?.guion && typeof api.detectarGuiones === "function") {
+      const d = await api.detectarGuiones({ root }).catch(() => null);
+      const candidatos = d?.candidatos || [];
+      if (candidatos.length) {
+        const fila = document.createElement("div");
+        fila.className = "estudio-row";
+        const txt = document.createElement("span");
+        txt.className = "estudio-note";
+        txt.textContent = "Detecté en tu proyecto:";
+        fila.append(txt);
+        candidatos.forEach((c) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "estudio-btn estudio-btn-primary";
+          b.textContent = `Usar ${c.archivo} como guion oficial`;
+          b.addEventListener("click", async () => {
+            const u = await api.usarArchivo({ root, archivo: c.archivo });
+            if (u?.ok) await cargarEstudio();
+            else $("status").textContent = u?.error || "No se pudo cargar el guion detectado.";
+          });
+          fila.append(b);
+        });
+        det.append(fila);
+      }
+    }
+  }
+}
+
+// [TABLERO DEL ESTUDIO, 2026-12-02] El panel de pasos
+// (formularios) se retiro por orden de Luis: la produccion
+// se dirige desde el chat con el director y esta superficie
+// es el AREA DE TRABAJO — muestra los elementos de la
+// produccion (guion, ajustes confirmados, personajes,
+// locaciones y clips) tal como el estado los guarda, y se
+// refresca con Actualizar o al abrir. El tablero no crea
+// ni genera nada: crear es trabajo del chat; aqui se ve.
+function renderTableroEstudio(r) {
+  estudioEstadoActual = r?.estado || null;
+  const selProy = $("estudioCambiarProyecto");
+  if (selProy) {
+    const raizActiva = String(state.projectRoot || "").trim().toLowerCase();
+    selProy.replaceChildren();
+    for (const proy of state.projects || []) {
+      const raiz = String(proy?.projectRoot || "").trim();
+      if (!raiz) continue;
+      const opt = document.createElement("option");
+      opt.value = proy.id;
+      opt.textContent = projectDisplayName(proy);
+      if (raiz.toLowerCase() === raizActiva) opt.selected = true;
+      selProy.append(opt);
+    }
+    if (!selProy.children.length) {
+      const opt = document.createElement("option");
+      opt.textContent = "Sin proyectos todavía";
+      selProy.append(opt);
+    }
+  }
+  const titulo = $("estudioProyecto");
+  if (titulo) titulo.textContent = `Proyecto: ${String(state.projectRoot || "")}`;
+
+  const cont = $("estudioTableroContenido");
+  if (!cont) return;
+  const e = r?.estado || {};
+  const biblia = e.biblia || [];
+  const locaciones = e.locaciones || [];
+  const clips = e.storyboard?.clips || [];
+  cont.replaceChildren();
+
+  // [LIENZO VISUAL, 2026-12-02] El area de trabajo como
+  // Buzzy: la imagen manda en cada tarjeta, los datos van
+  // en chips y las descripciones viven recortadas a una
+  // linea (completas en el title). Una foto cuya ruta no
+  // abre (archivo movido o borrado) cae a un marcador
+  // disenado que lo dice — nunca el icono roto del
+  // navegador con el nombre como alt.
+  const chip = (texto) => {
+    const s = document.createElement("span");
+    s.className = "lienzo-chip";
+    s.textContent = texto;
+    return s;
+  };
+  const inicialesDe = (nombre) => String(nombre || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join("").toUpperCase() || "?";
+  const sinFoto = (nombre, texto) => {
+    const d = document.createElement("div");
+    d.className = "lienzo-sin-foto";
+    const ini = document.createElement("span");
+    ini.className = "lienzo-sin-foto-ini";
+    ini.textContent = inicialesDe(nombre);
+    const t = document.createElement("span");
+    t.className = "lienzo-sin-foto-texto";
+    t.textContent = texto;
+    d.append(ini, t);
+    return d;
+  };
+  const mediaFoto = (ruta, claseFoto, nombre) => {
+    const m = document.createElement("div");
+    m.className = `${claseFoto} lienzo-media`;
+    if (ruta) {
+      const img = document.createElement("img");
+      img.src = estudioUrlImagen(ruta);
+      img.alt = nombre || "";
+      img.addEventListener("error", () => { m.replaceChildren(sinFoto(nombre, "La foto no está en el disco")); });
+      m.appendChild(img);
+    } else {
+      m.appendChild(sinFoto(nombre, "Sin foto todavía"));
+    }
+    return m;
+  };
+  const carril = (titulo) => {
+    const sec = document.createElement("section");
+    sec.className = "lienzo-lane";
+    const head = document.createElement("div");
+    head.className = "lienzo-lane-head";
+    const h = document.createElement("h3");
+    h.textContent = titulo;
+    head.appendChild(h);
+    sec.appendChild(head);
+    const row = document.createElement("div");
+    row.className = "lienzo-row";
+    sec.appendChild(row);
+    cont.appendChild(sec);
+    return { sec, row };
+  };
+  const vacio = (row, texto) => {
+    const d = document.createElement("div");
+    d.className = "lienzo-vacio";
+    d.textContent = texto;
+    row.appendChild(d);
+  };
+  const pieTarjeta = (item, nombre, descripcion, chips) => {
+    const pie = document.createElement("div");
+    pie.className = "lienzo-card-pie";
+    const h = document.createElement("h4");
+    h.textContent = nombre || "";
+    pie.appendChild(h);
+    if (descripcion) {
+      const d = document.createElement("p");
+      d.className = "lienzo-card-desc";
+      d.textContent = descripcion;
+      d.title = descripcion;
+      pie.appendChild(d);
+    }
+    if (chips?.length) {
+      const fila = document.createElement("div");
+      fila.className = "lienzo-chips";
+      for (const c of chips) fila.appendChild(chip(c));
+      pie.appendChild(fila);
+    }
+    item.appendChild(pie);
+  };
+
+  const botonDescargarArchivo = (rutaArchivo) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "lienzo-descargar";
+    b.textContent = "Descargar";
+    b.title = "Descargar a tu carpeta de Descargas";
+    b.addEventListener("click", async () => {
+      if (!window.editcoreProject?.downloadFile || !rutaArchivo) return;
+      b.disabled = true;
+      try {
+        await window.editcoreProject.downloadFile({ projectRoot: state.projectRoot, path: rutaArchivo });
+        b.textContent = "✓ En Descargas";
+      } catch (e) {
+        b.disabled = false;
+        b.textContent = "Descargar (reintentar)";
+        b.title = mensajeErrorIpc(e);
+        estudioAvisar("estudioAgenteEstado3", `Descargar: ${mensajeErrorIpc(e)}`);
+      }
+    });
+    return b;
+  };
+
+  // Carril de personajes: tarjeta-retrato, la foto manda.
+  const lanePj = carril(`Personajes · ${biblia.length}`);
+  if (!biblia.length) vacio(lanePj.row, "Sin personajes todavía — pídele al director en el chat que cree la biblia desde el guion.");
+  for (const p of biblia) {
+    const item = document.createElement("article");
+    item.className = "estudio-item lienzo-card lienzo-card-retrato";
+    item.appendChild(mediaFoto(p.retrato, "estudio-pj-foto", p.nombre));
+    pieTarjeta(item, p.nombre, p.descripcion, [p.retrato ? "Con retrato" : "Sin retrato", ...(p.hoja ? ["Hoja lista"] : [])]);
+    lanePj.row.appendChild(item);
+  }
+
+  // Carril de locaciones: tarjeta-paisaje con su placa.
+  const laneLoc = carril(`Locaciones · ${locaciones.length}`);
+  if (!locaciones.length) vacio(laneLoc.row, "Sin locaciones todavía — el director las desglosa del guion al crear la biblia.");
+  for (const l of locaciones) {
+    const item = document.createElement("article");
+    item.className = "estudio-item lienzo-card lienzo-card-paisaje";
+    item.appendChild(mediaFoto(l.referencia, "estudio-pj-foto", l.nombre));
+    pieTarjeta(item, l.nombre, l.descripcion, [l.referencia ? "Con placa" : "Sin placa"]);
+    laneLoc.row.appendChild(item);
+  }
+
+  // Carril del storyboard, agrupado por toma.
+  const laneSb = carril(`Storyboard · ${clips.length} clips`);
+  if (!clips.length) {
+    vacio(laneSb.row, "Sin clips todavía — el director construye el storyboard por lotes desde el chat.");
+  } else {
+    laneSb.row.remove();
+    const porToma = new Map();
+    const contador = {};
+    for (const [indiceClip, clip] of clips.entries()) {
+      const toma = Number(clip.toma) || 0;
+      contador[toma] = (contador[toma] || 0) + 1;
+      const codigo = `T${String(toma).padStart(2, "0")}-C${String(contador[toma]).padStart(2, "0")}`;
+      if (!porToma.has(toma)) porToma.set(toma, []);
+      porToma.get(toma).push({ clip, codigo, indice: indiceClip });
+    }
+    for (const [toma, grupo] of [...porToma.entries()].sort((a, b) => a[0] - b[0])) {
+      const sub = document.createElement("div");
+      sub.className = "lienzo-subtoma";
+      const sh = document.createElement("h4");
+      sh.className = "lienzo-subtoma-titulo";
+      sh.textContent = `Toma ${toma || "—"}`;
+      sub.appendChild(sh);
+      // [RUTA DIRECTA POR TOMA, 2026-12-07] El desglose y
+      // los planes de ESTA toma se preparan en el acto,
+      // por IPC y sin turno del agente (la misma ruta
+      // directa del boton «Preparar todo el guion»).
+      if (Number(toma) >= 1) {
+        const btnToma = document.createElement("button");
+        btnToma.type = "button";
+        btnToma.className = "estudio-ghost estudio-preparar-toma-btn";
+        btnToma.dataset.toma = String(toma);
+        btnToma.textContent = "Preparar esta toma";
+        btnToma.addEventListener("click", () => { estudioPrepararDirecto(toma); });
+        sub.appendChild(btnToma);
+      }
+      const row = document.createElement("div");
+      row.className = "lienzo-row";
+      sub.appendChild(row);
+      for (const { clip, codigo, indice } of grupo) {
+        const item = document.createElement("article");
+        item.className = "estudio-item lienzo-card lienzo-card-clip";
+        // [TABLERO HONESTO, 2026-12-03] El video se pinta (y
+        // se ofrece su Descargar) solo si el archivo ESTA en
+        // el disco; si el estado lo anuncia pero el archivo
+        // no esta, la tarjeta muestra el fotograma y el chip
+        // honesto, sin un boton que falla en silencio.
+        const videoEnDisco = Boolean(clip.video) && clip.videoEnDisco !== "no-esta-en-el-disco";
+        if (videoEnDisco) {
+          const wrap = document.createElement("div");
+          wrap.className = "estudio-clip-foto lienzo-media";
+          const v = document.createElement("video");
+          v.className = "estudio-clip-video lienzo-video";
+          videoClicReproducir(v);
+          v.preload = "metadata";
+          if (clip.fotograma) v.poster = estudioUrlImagen(clip.fotograma);
+          v.src = estudioUrlImagen(clip.video);
+          wrap.appendChild(v);
+          item.appendChild(wrap);
+          item.appendChild(botonDescargarArchivo(clip.video));
+        } else {
+          item.appendChild(mediaFoto(clip.fotograma, "estudio-clip-foto", codigo));
+        }
+        const chipsClip = [`${Number(clip.duracion) || 10} s`, clip.modo || "DIRECTA"];
+        if (clip.video && !videoEnDisco) chipsClip.push("Video no está en el disco");
+        else if (clip.video) chipsClip.push("Video listo");
+        else if (clip.fotograma && clip.fotogramaEnDisco === "no-esta-en-el-disco") chipsClip.push("Fotograma no está en el disco");
+        else if (clip.fotograma) chipsClip.push("Fotograma listo");
+        if (clip.fotograma && clip.verificacion) chipsClip.push(clip.verificacion.cumple ? "Verificado" : "Verificación falló");
+        else if (clip.fotograma) chipsClip.push("Sin verificar");
+        const des = estudioFotogramaDesactualizado(clip, biblia);
+        if (des) chipsClip.push(des.motivo === "cambio" ? "Fotograma desactualizado" : "Sin referencia anotada");
+        pieTarjeta(item, codigo, clip.descripcion, chipsClip);
+        if (clip.fotogramaError) {
+          const err = document.createElement("p");
+          err.className = "estudio-clip-error";
+          err.textContent = clip.fotogramaError;
+          item.appendChild(err);
+        }
+        row.appendChild(item);
+      }
+      laneSb.sec.appendChild(sub);
+    }
+  }
+
+  // Carril del montaje final, cuando existe.
+  if (e.montaje?.ruta) {
+    const laneM = carril("Montaje final");
+    const item = document.createElement("article");
+    item.className = "estudio-item lienzo-card lienzo-card-montaje";
+    const v = document.createElement("video");
+    v.className = "estudio-clip-video lienzo-video";
+    videoClicReproducir(v);
+    v.src = estudioUrlImagen(e.montaje.ruta);
+    item.appendChild(v);
+    item.appendChild(botonDescargarArchivo(e.montaje.ruta));
+    pieTarjeta(item, "Película montada", e.montaje.creadoEn ? `Creado el ${String(e.montaje.creadoEn).slice(0, 10)}` : "", [`${e.montaje.clips || 0} clips`, ...(e.montaje.conCancion ? ["Con canción"] : [])]);
+    laneM.row.appendChild(item);
+  }
+
+  renderCanvasEstudio(r);
+}
+
+// [CANVAS DEL ESTUDIO — FASE 1, 2026-12-04] El area de
+// trabajo como la aprobo Luis tras estudiar el proceso de
+// Buzzy: el estado de la produccion se dibuja como nodos
+// movibles conectados por hilos (cada clip cuelga de sus
+// personajes, su locacion y el clip anterior), con zoom y
+// paneo. El grafo lo deriva el estado (resumen.grafo); las
+// posiciones que el usuario acomoda se guardan en
+// .editcore/canvas.json y jamas tocan la produccion. El
+// tablero anterior queda como vista alternativa.
+let estudioVistaActual = "canvas";
+let estudioCanvasLocal = { posiciones: {}, vista: { zoom: 1, panX: 0, panY: 0 } };
+let estudioCanvasCargadoPara = "";
+let estudioCanvasEraVacio = false;
+let estudioCanvasDatosListos = "";
+let estudioCanvasUltimoEncaje = "";
+let estudioCanvasGuardarTimer = null;
+let estudioPosNodos = new Map();
+let estudioHilosActuales = [];
+let estudioNodoSeleccionado = "";
+const ESTUDIO_NODO_ANCHO = 250;
+const ESTUDIO_NODO_ALTO = { guion: 96, desglose: 330, personaje: 216, locacion: 216, aprobacion: 120, plan: 300, foto: 216, video: 216 };
+const ESTUDIO_NODO_ANCHO_POR_TIPO = { plan: 340, desglose: 430 };
+
+async function estudioCargarCanvasLocal(root) {
+  const api = estudioApi();
+  if (!api || typeof api.leerCanvas !== "function" || !root) return;
+  const datos = await api.leerCanvas({ root }).catch(() => null);
+  if (datos && typeof datos === "object") {
+    estudioCanvasLocal = {
+      posiciones: datos.posiciones && typeof datos.posiciones === "object" ? datos.posiciones : {},
+      vista: datos.vista && typeof datos.vista === "object" ? datos.vista : { zoom: 1, panX: 0, panY: 0 },
+    };
+  }
+  const v = estudioCanvasLocal.vista || {};
+  estudioCanvasEraVacio = !Object.keys(estudioCanvasLocal.posiciones || {}).length
+    && (Number(v.zoom) || 1) === 1 && !Number(v.panX) && !Number(v.panY);
+  estudioCanvasDatosListos = root;
+  if (estudioResumenActual) renderCanvasEstudio(estudioResumenActual);
+}
+
+function estudioProgramarGuardarCanvas() {
+  if (estudioCanvasGuardarTimer) clearTimeout(estudioCanvasGuardarTimer);
+  estudioCanvasGuardarTimer = setTimeout(() => {
+    const api = estudioApi();
+    const root = String(state.projectRoot || "").trim();
+    if (!api || typeof api.guardarCanvas !== "function" || !root) return;
+    api.guardarCanvas({ root, datos: estudioCanvasLocal }).catch(() => { /* la vista se reacomoda sola en la proxima carga */ });
+  }, 350);
+}
+
+function estudioAplicarVistaCanvas() {
+  const mundo = $("estudioCanvasMundo");
+  if (!mundo) return;
+  const v = estudioCanvasLocal.vista || { zoom: 1, panX: 0, panY: 0 };
+  mundo.style.transform = `translate(${Number(v.panX) || 0}px, ${Number(v.panY) || 0}px) scale(${Number(v.zoom) || 1})`;
+}
+
+function estudioFijarVista(vista) {
+  estudioVistaActual = vista === "tablero" ? "tablero" : "canvas";
+  const wrap = $("estudioCanvasWrap");
+  const tab = $("estudioTablero");
+  const bC = $("estudioVistaCanvasBtn");
+  const bT = $("estudioVistaTableroBtn");
+  if (wrap) wrap.hidden = estudioVistaActual !== "canvas";
+  if (tab) tab.hidden = estudioVistaActual !== "tablero";
+  if (bC) bC.classList.toggle("estudio-vista-activa", estudioVistaActual === "canvas");
+  if (bT) bT.classList.toggle("estudio-vista-activa", estudioVistaActual === "tablero");
+  if (estudioVistaActual === "canvas" && estudioResumenActual) renderCanvasEstudio(estudioResumenActual);
+}
+
+function estudioEncajarCanvas() {
+  // [ENCAJE AL ABRIR, 2026-12-04] Como Buzzy al abrir el
+  // proyecto: si el usuario nunca ha acomodado este canvas
+  // (sin posiciones ni vista guardadas), la primera vista
+  // encaja TODA la produccion en la ventana — el mapa
+  // completo de un vistazo, no una esquina al 100%.
+  const wrap = $("estudioCanvasWrap");
+  if (!wrap || !estudioPosNodos.size) return;
+  const ancho = wrap.clientWidth, alto = wrap.clientHeight;
+  if (!ancho || !alto) return;
+  let maxX = 0, maxY = 0;
+  for (const p of estudioPosNodos.values()) {
+    maxX = Math.max(maxX, p.x + (p.ancho || ESTUDIO_NODO_ANCHO));
+    maxY = Math.max(maxY, p.y + (ESTUDIO_NODO_ALTO[p.tipo] || 200));
+  }
+  const zoom = Math.min(1, (ancho - 32) / Math.max(1, maxX), (alto - 32) / Math.max(1, maxY));
+  estudioCanvasLocal.vista = { zoom: Math.max(0.1, zoom), panX: 16, panY: 16 };
+  estudioAplicarVistaCanvas();
+}
+
+// [HERRAMIENTAS DE VISTA, 2026-12-07] Los botones de la
+// esquina inferior derecha del recuadro (Luis: faltaban
+// las herramientas de visualizacion): el zoom paso a paso
+// hacia el centro del recuadro — la misma compensacion
+// de paneo y los mismos topes que usa la rueda — y la
+// vista al 100%. Todo pasa por estudioAplicarVistaCanvas
+// y se guarda como la rueda: una sola maquinaria de
+// vista, sin duplicar la logica de zoom.
+function estudioZoomCanvasPaso(factor) {
+  const wrap = $("estudioCanvasWrap");
+  if (!wrap) return;
+  const rect = wrap.getBoundingClientRect();
+  const mx = rect.width / 2, my = rect.height / 2;
+  const v = estudioCanvasLocal.vista;
+  const z0 = Number(v.zoom) || 1;
+  const z1 = Math.min(1.6, Math.max(0.15, z0 * factor));
+  if (z1 === z0) return;
+  v.panX = mx - (mx - (Number(v.panX) || 0)) * (z1 / z0);
+  v.panY = my - (my - (Number(v.panY) || 0)) * (z1 / z0);
+  v.zoom = z1;
+  estudioAplicarVistaCanvas();
+  estudioProgramarGuardarCanvas();
+}
+
+function estudioZoomCanvas100() {
+  estudioCanvasLocal.vista = { zoom: 1, panX: 0, panY: 0 };
+  estudioAplicarVistaCanvas();
+  estudioProgramarGuardarCanvas();
+}
+
+function estudioPintarHilosCanvas() {
+  const svg = $("estudioCanvasHilos");
+  if (!svg) return;
+  let maxX = 900, maxY = 600;
+  for (const [id, p] of estudioPosNodos) {
+    maxX = Math.max(maxX, p.x + (p.ancho || ESTUDIO_NODO_ANCHO) + 160);
+    maxY = Math.max(maxY, p.y + (ESTUDIO_NODO_ALTO[p.tipo] || 200) + 160);
+  }
+  svg.setAttribute("width", String(Math.round(maxX)));
+  svg.setAttribute("height", String(Math.round(maxY)));
+  svg.setAttribute("viewBox", `0 0 ${Math.round(maxX)} ${Math.round(maxY)}`);
+  for (const h of estudioHilosActuales) {
+    const de = estudioPosNodos.get(h.de);
+    const a = estudioPosNodos.get(h.a);
+    if (!de || !a || !h.el) continue;
+    // El ancla sale por el lado que enfrenta al otro nodo:
+    // con la disposicion horizontal las referencias viven
+    // arriba y la secuencia avanza a la derecha, y si el
+    // usuario reacomoda, el hilo sigue saliendo por el lado
+    // correcto.
+    const altoDe = ESTUDIO_NODO_ALTO[de.tipo] || 200;
+    const altoA = ESTUDIO_NODO_ALTO[a.tipo] || 200;
+    const anchoDe = de.ancho || ESTUDIO_NODO_ANCHO;
+    const anchoA = a.ancho || ESTUDIO_NODO_ANCHO;
+    const cDe = { x: de.x + anchoDe / 2, y: de.y + altoDe / 2 };
+    const cA = { x: a.x + anchoA / 2, y: a.y + altoA / 2 };
+    const dxT = cA.x - cDe.x, dyT = cA.y - cDe.y;
+    let x1, y1, x2, y2, cx1, cy1, cx2, cy2;
+    if (Math.abs(dyT) > Math.abs(dxT)) {
+      const s = dyT > 0 ? 1 : -1;
+      x1 = cDe.x; y1 = de.y + (s > 0 ? altoDe : 0);
+      x2 = cA.x; y2 = a.y + (s > 0 ? 0 : altoA);
+      const d = Math.max(40, Math.abs(y2 - y1) / 2);
+      cx1 = x1; cy1 = y1 + s * d; cx2 = x2; cy2 = y2 - s * d;
+    } else {
+      const s = dxT > 0 ? 1 : -1;
+      x1 = de.x + (s > 0 ? anchoDe : 0); y1 = cDe.y;
+      x2 = a.x + (s > 0 ? 0 : anchoA); y2 = cA.y;
+      const d = Math.max(40, Math.abs(x2 - x1) / 2);
+      cx1 = x1 + s * d; cy1 = y1; cx2 = x2 - s * d; cy2 = y2;
+    }
+    h.el.setAttribute("d", `M ${x1} ${y1} C ${cx1} ${cy1}, ${cx2} ${cy2}, ${x2} ${y2}`);
+    const tenue = estudioNodoSeleccionado && h.de !== estudioNodoSeleccionado && h.a !== estudioNodoSeleccionado;
+    h.el.classList.toggle("hilo-tenue", Boolean(tenue));
+  }
+}
+
+function estudioSeleccionarNodoCanvas(id) {
+  estudioNodoSeleccionado = id || "";
+  const cont = $("estudioCanvasNodos");
+  if (cont) {
+    for (const el of cont.querySelectorAll(".nodo-canvas")) {
+      el.classList.toggle("nodo-seleccionado", el.dataset.nodoId === estudioNodoSeleccionado);
+    }
+  }
+  estudioPintarHilosCanvas();
+}
+
+// [ACOMODO DETERMINISTA DEL CANVAS, 2026-12-07] Todo
+// nodo SIN posicion guardada recibe su celda del orden
+// de lectura de la produccion: la zona de referencia al
+// inicio (guion y desglose arriba; personajes en fila;
+// locaciones y el plan de trabajo en la fila siguiente),
+// sin pisar las cadenas, y debajo LOS RENGLONES POR
+// TOMA: cada toma es una fila — sus momentos avanzan a
+// la DERECHA dentro de su fila, en orden, y al terminar
+// la toma la siguiente baja a la fila de abajo, como
+// renglones de texto — y dentro de la columna del
+// momento su cadena se apila en vertical: plan arriba,
+// fotograma en medio, video abajo. Historia de la
+// geometria: la primera apilaba los momentos hacia
+// abajo (una torre ilegible con 252 momentos) y la
+// segunda los puso en una sola banda horizontal
+// infinita; Luis juzgo las dos en vivo y dicto esta:
+// por tomas, escalonadas. La posicion guardada por id
+// estable SIEMPRE manda: el acomodo del usuario es
+// suyo. Es la misma geometria que el nacimiento del
+// grafo (layoutCanvas en el runtime): una sola disposi-
+// cion, nazca el nodo donde nazca. Sin esta funcion, un
+// nodo sin guardada caia en la esquina (24,24) y todos se
+// amontonaban; y con las cadenas keyadas por su lugar en
+// la lista, reemplazar una toma heredaba las posiciones
+// de otra. Devuelve un Map id -> {x, y} con la posicion
+// final de cada nodo.
+function estudioAcomodoCanvas(nodos, posiciones) {
+  const guardadas = posiciones && typeof posiciones === "object" ? posiciones : {};
+  const lista = Array.isArray(nodos) ? nodos : [];
+  const PASO_X = 286;
+  // La fila de cada toma y la columna de cada momento:
+  // las mismas constantes que layoutCanvas en el
+  // runtime. El paso de fila es el alto de una cadena
+  // completa (572 hasta el video, mas sus 216 de alto,
+  // mas 28 de respiro).
+  const Y_RIO = 940;
+  const PASO_COL = 400;
+  const DESPLAZA_FOTO = 328;
+  const DESPLAZA_VIDEO = 572;
+  const PASO_FILA = DESPLAZA_VIDEO + 216 + 28;
+  const totalLoc = lista.filter((n) => n.tipo === "locacion").length;
+  const claves = [];
+  const vistas = new Set();
+  for (const n of lista) {
+    if (n.tipo !== "plan" && n.tipo !== "foto" && n.tipo !== "video") continue;
+    const clave = `${Number(n.toma) || 0}:${Number(n.orden) || 0}`;
+    if (!vistas.has(clave)) { vistas.add(clave); claves.push(clave); }
+  }
+  claves.sort((a, b) => {
+    const pa = a.split(":"), pb = b.split(":");
+    return (Number(pa[0]) - Number(pb[0])) || (Number(pa[1]) - Number(pb[1]));
+  });
+  // Las claves ya vienen en orden (toma, momento): se
+  // agrupan por toma y cada toma recibe su fila — dentro
+  // de la fila, la columna del momento es su lugar en la
+  // toma, no su lugar en el guion entero.
+  const celdaDe = new Map();
+  const porToma = new Map();
+  for (const clave of claves) {
+    const toma = Number(clave.split(":")[0]);
+    if (!porToma.has(toma)) porToma.set(toma, []);
+    porToma.get(toma).push(clave);
+  }
+  const listaTomas = [...porToma.keys()];
+  listaTomas.forEach((toma, fila) => {
+    porToma.get(toma).forEach((clave, j) => {
+      celdaDe.set(clave, { x: 24 + j * PASO_COL, y: Y_RIO + fila * PASO_FILA });
+    });
+  });
+  // Un nodo de tipo desconocido cae tras el ultimo
+  // momento del ultimo renglon, sin pisar a nadie.
+  let finDelMapa = { x: 24, y: Y_RIO };
+  if (listaTomas.length) {
+    const ultima = listaTomas[listaTomas.length - 1];
+    finDelMapa = { x: 24 + porToma.get(ultima).length * PASO_COL, y: Y_RIO + (listaTomas.length - 1) * PASO_FILA };
+  }
+  let per = 0, loc = 0;
+  const salida = new Map();
+  for (const n of lista) {
+    let celda = null;
+    if (n.tipo === "guion") celda = { x: 24, y: 24 };
+    else if (n.tipo === "desglose") celda = { x: 300, y: 24 };
+    else if (n.tipo === "personaje") { celda = { x: 24 + per * PASO_X, y: 400 }; per += 1; }
+    else if (n.tipo === "locacion") { celda = { x: 24 + loc * PASO_X, y: 660 }; loc += 1; }
+    else if (n.tipo === "aprobacion") celda = { x: 24 + Math.max(1, totalLoc) * PASO_X, y: 660 };
+    else if (n.tipo === "plan" || n.tipo === "foto" || n.tipo === "video") {
+      const base = celdaDe.get(`${Number(n.toma) || 0}:${Number(n.orden) || 0}`) || { x: 24, y: Y_RIO };
+      celda = { x: base.x, y: n.tipo === "plan" ? base.y : n.tipo === "foto" ? base.y + DESPLAZA_FOTO : base.y + DESPLAZA_VIDEO };
+    }
+    const g = guardadas[n.id];
+    if (g && Number.isFinite(Number(g.x)) && Number.isFinite(Number(g.y))) {
+      salida.set(n.id, { x: Number(g.x), y: Number(g.y) });
+    } else if (celda) {
+      salida.set(n.id, celda);
+    } else {
+      salida.set(n.id, finDelMapa);
+    }
+  }
+  return salida;
+}
+
+function renderCanvasEstudio(r) {
+  const wrap = $("estudioCanvasWrap");
+  const cont = $("estudioCanvasNodos");
+  const svg = $("estudioCanvasHilos");
+  if (!wrap || !cont || !svg) return;
+  const root = String(state.projectRoot || "").trim();
+  if (root && estudioCanvasCargadoPara !== root) {
+    estudioCanvasCargadoPara = root;
+    estudioCargarCanvasLocal(root);
+  }
+  const grafo = r?.grafo || { nodos: [], aristas: [] };
+  const vacio = $("estudioCanvasVacio");
+  if (vacio) vacio.hidden = (grafo.nodos || []).length > 0;
+  cont.replaceChildren();
+  svg.replaceChildren();
+  estudioPosNodos = new Map();
+  estudioHilosActuales = [];
+  const inicialesDe = (nombre) => String(nombre || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join("").toUpperCase() || "?";
+  const acomodo = estudioAcomodoCanvas(grafo.nodos || [], estudioCanvasLocal.posiciones);
+  for (const nodo of grafo.nodos || []) {
+    const pos = acomodo.get(nodo.id) || { x: 24, y: 24 };
+    const anchoNodo = ESTUDIO_NODO_ANCHO_POR_TIPO[nodo.tipo] || ESTUDIO_NODO_ANCHO;
+    estudioPosNodos.set(nodo.id, { x: pos.x, y: pos.y, tipo: nodo.tipo, ancho: anchoNodo });
+    const el = document.createElement("article");
+    el.className = `nodo-canvas nodo-${nodo.tipo}`;
+    el.dataset.nodoId = nodo.id;
+    el.style.left = `${pos.x}px`;
+    el.style.top = `${pos.y}px`;
+    el.style.width = `${anchoNodo}px`;
+    const cab = document.createElement("div");
+    cab.className = "nodo-cabecera";
+    const tipoTxt = document.createElement("span");
+    tipoTxt.className = "nodo-tipo";
+    tipoTxt.textContent = { plan: "Plan", foto: "Fotograma", video: "Video", personaje: "Personaje", locacion: "Locación", guion: "Guion", desglose: "Desglose", aprobacion: "Plan de trabajo" }[nodo.tipo] || "Nodo";
+    const tit = document.createElement("span");
+    tit.className = "nodo-titulo";
+    tit.textContent = nodo.titulo || nodo.id;
+    cab.append(tipoTxt, tit);
+    el.appendChild(cab);
+    const chip = (texto) => {
+      const s = document.createElement("span");
+      s.className = "lienzo-chip";
+      s.textContent = texto;
+      return s;
+    };
+    const cajaChips = () => {
+      const d = document.createElement("div");
+      d.className = "nodo-chips";
+      el.appendChild(d);
+      return d;
+    };
+    const mediaImagen = (ruta, enDisco, textoFalta) => {
+      const media = document.createElement("div");
+      media.className = "nodo-media";
+      if (ruta && enDisco === "ok") {
+        const img = document.createElement("img");
+        img.src = estudioUrlImagen(ruta);
+        img.alt = nodo.titulo || "";
+        img.addEventListener("error", () => {
+          const d = document.createElement("div");
+          d.className = "lienzo-sin-foto";
+          d.textContent = "La foto no está en el disco";
+          media.replaceChildren(d);
+        });
+        media.appendChild(img);
+      } else {
+        const d = document.createElement("div");
+        d.className = "lienzo-sin-foto";
+        const ini = document.createElement("span");
+        ini.className = "lienzo-sin-foto-ini";
+        ini.textContent = inicialesDe(nodo.titulo);
+        const t = document.createElement("span");
+        t.className = "lienzo-sin-foto-texto";
+        t.textContent = enDisco === "no-esta-en-el-disco" ? "La foto no está en el disco" : textoFalta;
+        d.append(ini, t);
+        media.appendChild(d);
+      }
+      el.appendChild(media);
+    };
+    if (nodo.tipo === "desglose") {
+      // El desglose es un documento: se lee con scroll
+      // dentro del nodo, sin recortes ni encimados.
+      if (nodo.sub) {
+        const sub = document.createElement("p");
+        sub.className = "nodo-sub nodo-doc-texto";
+        sub.textContent = nodo.sub;
+        el.appendChild(sub);
+      }
+    } else if (nodo.tipo === "aprobacion") {
+      const est = document.createElement("p");
+      est.className = "nodo-estado-grande";
+      est.textContent = nodo.aprobado ? "✓ Storyboard aprobado" : "Pendiente de aprobación";
+      el.appendChild(est);
+      if (nodo.sub) {
+        const sub = document.createElement("p");
+        sub.className = "nodo-sub";
+        sub.textContent = nodo.sub;
+        el.appendChild(sub);
+      }
+    } else if (nodo.tipo === "plan") {
+      // El plan es un DOCUMENTO: su descripcion se lee
+      // entera en el nodo, no recortada en una tarjeta.
+      if (nodo.sub) {
+        const sub = document.createElement("p");
+        sub.className = "nodo-sub nodo-plan-texto";
+        sub.textContent = nodo.sub;
+        sub.title = nodo.sub;
+        el.appendChild(sub);
+      }
+      if (nodo.prompt && nodo.prompt !== nodo.sub) {
+        const pr = document.createElement("p");
+        pr.className = "nodo-sub nodo-plan-prompt";
+        pr.textContent = nodo.prompt;
+        pr.title = nodo.prompt;
+        el.appendChild(pr);
+      }
+      const chips = cajaChips();
+      if (nodo.duracion) chips.appendChild(chip(`${nodo.duracion} s`));
+      if (nodo.modo === "IMPLICACION") chips.appendChild(chip("Por implicación"));
+      if (nodo.plan) {
+        chips.appendChild(chip("Plan generado"));
+        if (nodo.plan.dialogo) chips.appendChild(chip(`Diálogo: ${nodo.plan.dialogo} líneas`));
+        if (nodo.plan.duracionSugerida && nodo.plan.duracionSugerida !== nodo.duracion) chips.appendChild(chip(`Sugerida: ${nodo.plan.duracionSugerida} s`));
+        if (nodo.plan.pendientes) chips.appendChild(chip(`Pendientes del anterior: ${nodo.plan.pendientes}`));
+      }
+    } else if (nodo.tipo === "foto") {
+      mediaImagen(nodo.img, nodo.imgEnDisco, "Sin fotograma todavía");
+      const chips = cajaChips();
+      chips.appendChild(chip(nodo.imgEnDisco === "ok" ? "Fotograma listo" : nodo.imgEnDisco === "no-esta-en-el-disco" ? "Fotograma no está en el disco" : "Sin fotograma"));
+      if (nodo.verificacion) chips.appendChild(chip(nodo.verificacion.cumple ? "Verificado" : "Verificado: no cumple"));
+    } else if (nodo.tipo === "video") {
+      if (nodo.video && nodo.videoEnDisco === "ok") {
+        const v = document.createElement("video");
+        v.className = "nodo-video";
+        v.preload = "metadata";
+        v.muted = true;
+        v.loop = true;
+        v.playsInline = true;
+        videoHoverReproducir(v);
+        v.src = estudioUrlImagen(nodo.video);
+        el.appendChild(v);
+      } else {
+        const media = document.createElement("div");
+        media.className = "nodo-media";
+        const d = document.createElement("div");
+        d.className = "lienzo-sin-foto";
+        const ini = document.createElement("span");
+        ini.className = "lienzo-sin-foto-ini";
+        ini.textContent = inicialesDe(nodo.titulo);
+        const t = document.createElement("span");
+        t.className = "lienzo-sin-foto-texto";
+        t.textContent = nodo.videoEnDisco === "no-esta-en-el-disco" ? "El video no está en el disco" : "Sin video todavía";
+        d.append(ini, t);
+        media.appendChild(d);
+        el.appendChild(media);
+      }
+      const chips = cajaChips();
+      chips.appendChild(chip(nodo.videoEnDisco === "ok" ? "Video listo" : nodo.videoEnDisco === "no-esta-en-el-disco" ? "Video no está en el disco" : "Sin video"));
+      if (nodo.ejecucion === "video") chips.appendChild(chip(nodo.fase ? `Generando video — ${nodo.fase}…` : "Generando video…"));
+      if (nodo.video && nodo.videoEnDisco === "ok") {
+        // [EL CICLO DE LUIS] El video de cada escena es
+        // DESCARGABLE desde su propio nodo del canvas.
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "lienzo-descargar nodo-descargar";
+        b.textContent = "Descargar";
+        b.title = "Descargar a tu carpeta de Descargas";
+        b.addEventListener("click", async () => {
+          if (!window.editcoreProject?.downloadFile) return;
+          b.disabled = true;
+          try {
+            await window.editcoreProject.downloadFile({ projectRoot: estudioCanvasRoot, path: nodo.video });
+            b.textContent = "✓ En Descargas";
+          } catch (e) {
+            b.disabled = false;
+            b.textContent = "Descargar (reintentar)";
+            b.title = mensajeErrorIpc(e);
+          }
+        });
+        el.appendChild(b);
+      }
+    } else if (nodo.img || nodo.ejecucion === "fotograma") {
+      mediaImagen(nodo.img, nodo.imgEnDisco, nodo.ejecucion === "fotograma" ? "Componiendo fotograma…" : "Sin foto todavía");
+      if (nodo.sub) {
+        const sub = document.createElement("p");
+        sub.className = "nodo-sub";
+        sub.textContent = nodo.sub;
+        sub.title = nodo.sub;
+        el.appendChild(sub);
+      }
+    } else if (nodo.sub) {
+      const sub = document.createElement("p");
+      sub.className = "nodo-sub";
+      sub.textContent = nodo.sub;
+      sub.title = nodo.sub;
+      el.appendChild(sub);
+    }
+    cont.appendChild(el);
+  }
+  const NS = "http://www.w3.org/2000/svg";
+  for (const arista of grafo.aristas || []) {
+    const p = document.createElementNS(NS, "path");
+    p.setAttribute("class", `hilo hilo-${arista.tipo}`);
+    svg.appendChild(p);
+    estudioHilosActuales.push({ de: arista.de, a: arista.a, tipo: arista.tipo, el: p });
+  }
+  estudioAplicarVistaCanvas();
+  estudioPintarHilosCanvas();
+  // [ENCAJE POR MAYORIA, 2026-12-07] Si la mayoria de los
+  // nodos carece de posicion guardada — el mapa se acaba
+  // de reacomodar: las cadenas cambiaron de identidad al
+  // keyarse por clip, o el proyecto nunca se acomodo — la
+  // vista encaja el mapa COMPLETO al abrir, no una esquina
+  // al 100%. Se decide con las posiciones ya cargadas y
+  // una sola vez por estructura (la firma de ids): los
+  // repintados ordinarios no pelean con el zoom del
+  // usuario.
+  if (root && estudioCanvasCargadoPara === root && estudioCanvasDatosListos === root) {
+    const nodosGrafo = grafo.nodos || [];
+    const conGuardada = nodosGrafo.filter((n) => estudioCanvasLocal.posiciones[n.id]).length;
+    const mayoriaSinGuardar = nodosGrafo.length > 0 && conGuardada * 2 < nodosGrafo.length;
+    const firma = nodosGrafo.map((n) => n.id).sort().join("|");
+    if (firma && firma !== estudioCanvasUltimoEncaje && (estudioCanvasEraVacio || mayoriaSinGuardar)) {
+      estudioCanvasUltimoEncaje = firma;
+      estudioCanvasEraVacio = false;
+      estudioEncajarCanvas();
+    }
+  }
+  estudioCablearCanvas();
+}
+
+function estudioCablearCanvas() {
+  const wrap = $("estudioCanvasWrap");
+  if (!wrap || wrap.dataset.wired === "1") return;
+  wrap.dataset.wired = "1";
+  const bC = $("estudioVistaCanvasBtn");
+  const bT = $("estudioVistaTableroBtn");
+  if (bC) bC.addEventListener("click", () => estudioFijarVista("canvas"));
+  if (bT) bT.addEventListener("click", () => estudioFijarVista("tablero"));
+  // Las herramientas de la esquina inferior derecha:
+  // zoom −, zoom +, Encajar (el encaje existente) y 100%.
+  $("estudioZoomMenosBtn")?.addEventListener("click", () => estudioZoomCanvasPaso(0.8));
+  $("estudioZoomMasBtn")?.addEventListener("click", () => estudioZoomCanvasPaso(1.25));
+  $("estudioEncajarBtn")?.addEventListener("click", () => estudioEncajarCanvas());
+  $("estudioZoom100Btn")?.addEventListener("click", () => estudioZoomCanvas100());
+  let arrastre = null;
+  const aMundo = (ev) => {
+    const rect = wrap.getBoundingClientRect();
+    const v = estudioCanvasLocal.vista || { zoom: 1, panX: 0, panY: 0 };
+    const zoom = Number(v.zoom) || 1;
+    return {
+      x: (ev.clientX - rect.left - (Number(v.panX) || 0)) / zoom,
+      y: (ev.clientY - rect.top - (Number(v.panY) || 0)) / zoom,
+    };
+  };
+  wrap.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== 0) return;
+    if (ev.target.closest("button, a, input, select, textarea")) return;
+    const nodoEl = ev.target.closest(".nodo-canvas");
+    const p = aMundo(ev);
+    if (nodoEl && !ev.target.closest("video")) {
+      const id = nodoEl.dataset.nodoId;
+      const pos = estudioPosNodos.get(id);
+      if (!pos) return;
+      arrastre = { tipo: "nodo", id, el: nodoEl, dx: p.x - pos.x, dy: p.y - pos.y, movio: false };
+    } else if (!nodoEl) {
+      const v = estudioCanvasLocal.vista;
+      arrastre = { tipo: "paneo", sx: ev.clientX, sy: ev.clientY, panX: Number(v.panX) || 0, panY: Number(v.panY) || 0, movio: false };
+    }
+  });
+  window.addEventListener("pointermove", (ev) => {
+    if (!arrastre) return;
+    if (arrastre.tipo === "nodo") {
+      const p = aMundo(ev);
+      const pos = estudioPosNodos.get(arrastre.id);
+      if (!pos) return;
+      pos.x = Math.round(p.x - arrastre.dx);
+      pos.y = Math.round(p.y - arrastre.dy);
+      arrastre.el.style.left = `${pos.x}px`;
+      arrastre.el.style.top = `${pos.y}px`;
+      arrastre.movio = true;
+      estudioPintarHilosCanvas();
+    } else if (arrastre.tipo === "paneo") {
+      estudioCanvasLocal.vista.panX = arrastre.panX + (ev.clientX - arrastre.sx);
+      estudioCanvasLocal.vista.panY = arrastre.panY + (ev.clientY - arrastre.sy);
+      arrastre.movio = true;
+      estudioAplicarVistaCanvas();
+    }
+  });
+  window.addEventListener("pointerup", (ev) => {
+    if (!arrastre) return;
+    const terminado = arrastre;
+    arrastre = null;
+    if (terminado.tipo === "nodo") {
+      const pos = estudioPosNodos.get(terminado.id);
+      if (terminado.movio && pos) {
+        estudioCanvasLocal.posiciones[terminado.id] = { x: pos.x, y: pos.y };
+        estudioProgramarGuardarCanvas();
+      } else if (!terminado.movio) {
+        estudioSeleccionarNodoCanvas(terminado.id);
+      }
+    } else if (terminado.tipo === "paneo") {
+      if (terminado.movio) estudioProgramarGuardarCanvas();
+      else estudioSeleccionarNodoCanvas("");
+    }
+  });
+  wrap.addEventListener("wheel", (ev) => {
+    ev.preventDefault();
+    const rect = wrap.getBoundingClientRect();
+    const mx = ev.clientX - rect.left;
+    const my = ev.clientY - rect.top;
+    const v = estudioCanvasLocal.vista;
+    const z0 = Number(v.zoom) || 1;
+    const z1 = Math.min(1.6, Math.max(0.15, z0 * (ev.deltaY < 0 ? 1.12 : 0.89)));
+    if (z1 === z0) return;
+    v.panX = mx - (mx - (Number(v.panX) || 0)) * (z1 / z0);
+    v.panY = my - (my - (Number(v.panY) || 0)) * (z1 / z0);
+    v.zoom = z1;
+    estudioAplicarVistaCanvas();
+    estudioProgramarGuardarCanvas();
+  }, { passive: false });
+}
+
+// [AGENTE DENTRO DEL PANEL, 2026-12-01] Nada de sacar al
+// usuario al chat: el panel ejecuta el turno del agente AQUI
+// mismo, con el mismo puente y el perfil activo del proyecto
+// (patron ya probado en answerAgentWorkflowQuestion), muestra
+// el avance en la tarjeta y al terminar se actualiza solo.
+let estudioAgenteCorriendo = false;
+let estudioEstadoActual = null;
+
+async function estudioEjecutarConAgente(instruccion, idEstado, idBoton, etapas) {
+  const root = String(state.projectRoot || "").trim();
+  const estadoEl = $(idEstado);
+  const boton = $(idBoton);
+  if (!root || estudioAgenteCorriendo) return;
+  const perfil = resolveActiveChatProfile({ prompt: instruccion, isAgent: true, usesProjectTools: true });
+  const providerKey = perfil?.providerKey || loadJson("editcore-chat-config", {}).providerKey || "";
+  const providerData = loadJson("editcore-providers", {})[providerKey] || {};
+  const baseUrl = perfil?.baseUrl || providerData.baseUrl || PROVIDERS[providerKey]?.baseUrl || "";
+  const apiKey = perfil?.apiKey || providerData.apiKey || "";
+  const model = perfil?.model || "";
+  const mostrar = (texto) => {
+    if (estadoEl) {
+      estadoEl.hidden = false;
+      estadoEl.textContent = texto;
+    }
+  };
+  if (!apiKey || !window.editcoreChat?.chat) {
+    mostrar("Falta configurar el proveedor y el modelo del proyecto (se eligen en el chat de EditCoreAI). Sin eso el agente no puede trabajar.");
+    return;
+  }
+  estudioAgenteCorriendo = true;
+  if (boton) boton.disabled = true;
+  // [INDICADOR DE TRABAJO] El turno es una sola espera: sin
+  // movimiento, minutos de texto quieto parecen cuelgue
+  // (observacion de Luis en vivo). El indicador gira, nombra
+  // la etapa del encargo y cuenta el tiempo real transcurrido.
+  const fases = Array.isArray(etapas) && etapas.length ? etapas : ["Trabajando…"];
+  const inicio = Date.now();
+  let temporizador = null;
+  let faseSpan = null;
+  let faseManual = "";
+  const progreso = (texto) => {
+    faseManual = String(texto || "");
+    if (faseSpan) faseSpan.textContent = faseManual;
+  };
+  if (estadoEl) {
+    estadoEl.hidden = false;
+    estadoEl.innerHTML = "";
+    const fila = document.createElement("div");
+    fila.className = "estudio-trabajando";
+    const giro = document.createElement("span");
+    giro.className = "estudio-spinner";
+    const fase = document.createElement("span");
+    fase.className = "estudio-fase";
+    faseSpan = fase;
+    const reloj = document.createElement("span");
+    reloj.className = "estudio-reloj";
+    fila.append(giro, fase, reloj);
+    estadoEl.append(fila);
+    const pintar = () => {
+      const s = Math.floor((Date.now() - inicio) / 1000);
+      fase.textContent = faseManual || fases[Math.min(fases.length - 1, Math.floor(s / 7))] || fases[0];
+      reloj.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} — no cierres el panel`;
+    };
+    pintar();
+    temporizador = setInterval(pintar, 1000);
+  }
+  try {
+    const result = await window.editcoreChat.chat({
+      mode: state.mode,
+      baseUrl,
+      apiKey,
+      model,
+      providerKey,
+      prompt: instruccion,
+      projectRoot: root,
+      projectId: activeProject()?.id || "",
+      permissionMode: "full",
+      history: [],
+    });
+    const texto = String(result?.text || "").trim();
+    mostrar(texto ? `El agente terminó: ${texto.slice(0, 420)}` : "El agente terminó. El panel ya se actualizó con su trabajo.");
+    await cargarEstudio();
+  } catch (err) {
+    mostrar(`El agente no pudo terminar: ${err?.message || String(err)}`);
+  } finally {
+    if (temporizador) clearInterval(temporizador);
+    estudioAgenteCorriendo = false;
+    if (boton) boton.disabled = false;
+  }
+}
+
+$("welcomeStudioBtn")?.addEventListener("click", () => {
+  if (String(state.projectRoot || "").trim()) {
+    mostrarPanelEstudio();
+  } else {
+    pickProject()
+      .then(() => { if (String(state.projectRoot || "").trim()) mostrarPanelEstudio(); })
+      .catch((err) => { $("status").textContent = err?.message || String(err); });
+  }
+});
+$("estudioCerrarBtn")?.addEventListener("click", cerrarPanelEstudio);
+
+// [ACCIONES RAPIDAS DEL LIENZO, 2026-12-02] Como las
+// pastillas de Buzzy al pie del lienzo: un toque manda la
+// instruccion al director en la conversacion de la
+// izquierda — la misma pantalla, sin ir ni volver.
+function estudioAccionRapida(texto) {
+  send(texto);
+}
+
+// [RUTA DIRECTA DE PREPARACION, 2026-12-07] Preparar el
+// guion (desglose por momentos + planes de cada toma) es
+// calculo determinista sobre el estado: el boton lo
+// ejecuta por IPC, SIN turno del agente — pedirlo por el
+// chat tardaba minutos en exploraciones alrededor de una
+// operacion de milisegundos (juicio en vivo de Luis). Al
+// terminar, la vista se refresca desde el estado y la
+// linea de estado declara el resultado en una frase. La
+// misma ruta sirve al boton por toma del tablero.
+let estudioPreparando = false;
+async function estudioPrepararDirecto(toma) {
+  const api = estudioApi();
+  const root = String(state.projectRoot || "").trim();
+  const linea = $("estudioPrepararEstado");
+  const esToma = Number.isInteger(Number(toma)) && Number(toma) >= 1;
+  if (!api || !root || typeof api.prepararGuion !== "function" || typeof api.prepararToma !== "function") {
+    if (linea) linea.textContent = "La preparación directa no está disponible en esta versión.";
+    return;
+  }
+  if (estudioPreparando) return;
+  estudioPreparando = true;
+  const botones = [$("estudioAccionPreparar"), ...document.querySelectorAll(".estudio-preparar-toma-btn")];
+  for (const b of botones) if (b) b.disabled = true;
+  if (linea) linea.textContent = esToma ? `Preparando la Toma ${Number(toma)}…` : "Preparando todo el guion…";
+  try {
+    const r = esToma ? await api.prepararToma({ root, toma: Number(toma) }) : await api.prepararGuion({ root });
+    if (linea) {
+      if (r?.ok && esToma) {
+        linea.textContent = `Toma ${r.toma}: ${r.momentos} momentos, ${r.planes} planes — ${r.conDialogo} con diálogo, ${r.silenciosos} silenciosos.`;
+      } else if (r?.ok) {
+        linea.textContent = `Guion preparado: ${r.tomas} tomas, ${r.momentos} momentos, ${r.planes} planes — ${r.conDialogo} con diálogo, ${r.silenciosos} silenciosos${r.fallidas ? ` · ${r.fallidas} tomas no pudieron prepararse` : ""}.`;
+      } else {
+        linea.textContent = r?.error || "La preparación no pudo completarse.";
+      }
+    }
+  } catch (err) {
+    if (linea) linea.textContent = err?.message || String(err);
+  } finally {
+    estudioPreparando = false;
+    for (const b of botones) if (b) b.disabled = false;
+  }
+  await cargarEstudio().catch(() => { /* la linea de estado ya declaro el resultado */ });
+}
+$("estudioAccionPreparar")?.addEventListener("click", () => { estudioPrepararDirecto(); });
+$("estudioAccionProducir")?.addEventListener("click", () => estudioAccionRapida("Produce el alcance confirmado de esta producción, empezando por la muestra, y detente en cada compuerta de gasto."));
+$("estudioAccionMontar")?.addEventListener("click", () => estudioAccionRapida("Monta lo que ya está producido: une los clips con video del alcance confirmado y entrégame el montaje."));
+
+// [ZOOM DE FOTO] Un solo listener delegado en el panel:
+// clic en el retrato de un personaje, la placa de una
+// locacion o el fotograma de un clip lo abre a vista
+// completa (con el nombre de su tarjeta al pie); clic en
+// el fondo lo cierra. Detalle pedido por Luis: las fotos
+// se veian solo en miniatura, sin forma de ver el detalle.
+function estudioAbrirZoom(src, pie) {
+  const zoom = $("estudioZoom");
+  const img = $("estudioZoomImg");
+  const pieEl = $("estudioZoomPie");
+  if (!zoom || !img || !src) return;
+  img.src = src;
+  if (pieEl) pieEl.textContent = pie ? `${pie} — clic para cerrar` : "Clic para cerrar";
+  zoom.hidden = false;
+}
+function estudioCerrarZoom() {
+  const zoom = $("estudioZoom");
+  if (zoom) zoom.hidden = true;
+}
+$("estudioPanel")?.addEventListener("click", (ev) => {
+  const img = ev.target?.closest?.(".estudio-pj-foto img, .estudio-clip-foto img");
+  if (!img) return;
+  const tarjeta = img.closest(".estudio-item");
+  const nombre = tarjeta?.querySelector("h4")?.textContent || "";
+  estudioAbrirZoom(img.src, nombre);
+});
+$("estudioZoom")?.addEventListener("click", estudioCerrarZoom);
+// [PASO EN UNA SOLA LLAMADA, 2026-12-01] La biblia y el
+// storyboard NO deben ser un turno de agente que lee el guion
+// en ~15 rebanadas (cada rebanada es una ida y vuelta completa
+// al modelo: minutos). El panel ya tiene el guion en codigo:
+// lo lee entero por IPC, hace UNA llamada al modelo con el
+// texto completo y una orden de salida JSON estricta, valida
+// la forma y guarda el panel mismo por el puente del Estudio.
+// Determinista al guardar, una sola llamada al pensar.
+// [RESCATE-JSON-INICIO]
+// El modelo a veces devuelve el JSON truncado (la biblia de
+// 19 personajes es una respuesta larga) y el parseo estricto
+// lo tiraba TODO (<<el modelo no devolvio el formato>>, visto
+// en vivo el 2026-12-02). Rescate determinista: si el parseo
+// estricto falla, se recorren los cierres de elementos
+// completos y se prueba el prefijo mas largo que parsea al
+// cerrar la pila: se recuperan los objetos COMPLETOS y se
+// pierde solo el elemento truncado del final.
+function estudioRescatarJson(texto) {
+  const s = String(texto || "");
+  const desde = s.indexOf("{");
+  if (desde < 0) return null;
+  const cuerpo = s.slice(desde);
+  const hasta = cuerpo.lastIndexOf("}");
+  if (hasta > 0) {
+    try {
+      return JSON.parse(cuerpo.slice(0, hasta + 1));
+    } catch { /* cae al rescate */ }
+  }
+  const candidatos = [];
+  const pila = [];
+  let enCadena = false;
+  let escape = false;
+  for (let i = 0; i < cuerpo.length; i++) {
+    const ch = cuerpo[i];
+    if (enCadena) {
+      if (escape) escape = false;
+      else if (ch === "\\") escape = true;
+      else if (ch === '"') enCadena = false;
+      continue;
+    }
+    if (ch === '"') { enCadena = true; continue; }
+    if (ch === "{" || ch === "[") { pila.push(ch); continue; }
+    if (ch === "}" || ch === "]") {
+      pila.pop();
+      if (pila.length >= 1) candidatos.push({ pos: i, pila: pila.slice() });
+    }
+  }
+  for (let k = candidatos.length - 1; k >= 0; k--) {
+    const { pos, pila: p2 } = candidatos[k];
+    const cierres = p2.slice().reverse().map((c) => (c === "{" ? "}" : "]")).join("");
+    try {
+      const obj = JSON.parse(cuerpo.slice(0, pos + 1) + cierres);
+      if (obj && typeof obj === "object") return obj;
+    } catch { /* siguiente candidato */ }
+  }
+  return null;
+}
+// [RESCATE-JSON-FIN]
+
+// Las imagenes del panel viven como archivos del proyecto:
+// la tarjeta las pinta con file:// (la app ya carga asi sus
+// vistas previas). URLs http/data pasan tal cual.
+function estudioUrlImagen(ruta) {
+  const r = String(ruta || "").trim();
+  if (!r) return "";
+  if (/^(https?:|data:|file:)/i.test(r)) return r;
+  const norm = r.replace(/\\/g, "/");
+  // [RUTA RELATIVA RESUELTA, 2026-12-02] El estado guarda
+  // las rutas RELATIVAS al proyecto ("public/assets/x.jpg")
+  // y esta funcion las trataba como absolutas: armaba
+  // file:///public/assets/... (la raiz del disco) y ninguna
+  // foto abria jamas, con cualquier boton de refresco. Ahora
+  // la ruta relativa se resuelve contra la raiz del proyecto
+  // activo y cada segmento se codifica (espacios, acentos y
+  // la enie de los nombres reales de archivo).
+  const esAbsoluta = /^[a-zA-Z]:\//.test(norm) || norm.startsWith("/");
+  const raiz = String(state.projectRoot || "").replace(/\\/g, "/").replace(/\/+$/, "");
+  const absoluta = esAbsoluta || !raiz ? norm.replace(/^\/+/, "") : `${raiz}/${norm.replace(/^\/+/, "")}`;
+  const codificada = absoluta.split("/").map((seg, k) => (k === 0 && /^[a-zA-Z]:$/.test(seg) ? seg : encodeURIComponent(seg))).join("/");
+  return `file:///${codificada}`;
+}
+
+function estudioPerfilModelo() {
+  const perfil = resolveActiveChatProfile({ prompt: "CineditCore", isAgent: false, usesProjectTools: false });
+  const providerKey = perfil?.providerKey || loadJson("editcore-chat-config", {}).providerKey || "";
+  const providerData = loadJson("editcore-providers", {})[providerKey] || {};
+  return {
+    providerKey,
+    baseUrl: perfil?.baseUrl || providerData.baseUrl || PROVIDERS[providerKey]?.baseUrl || "",
+    apiKey: perfil?.apiKey || providerData.apiKey || "",
+    model: perfil?.model || "",
+  };
+}
+
+async function estudioLlamarModelo(prompt) {
+  const { providerKey, baseUrl, apiKey, model } = estudioPerfilModelo();
+  if (!apiKey || !window.editcoreChat?.chat) {
+    throw new Error("Falta configurar el proveedor y el modelo del proyecto (se eligen en el chat de EditCoreAI).");
+  }
+  const result = await window.editcoreChat.chat({
+    mode: state.mode,
+    baseUrl,
+    apiKey,
+    model,
+    providerKey,
+    prompt,
+    projectRoot: String(state.projectRoot || "").trim(),
+    projectId: activeProject()?.id || "",
+    permissionMode: "readonly",
+    history: [],
+  });
+  return String(result?.text || "");
+}
+
+async function estudioPasoConModelo({ idEstado, idBoton, etapas, construirPrompt, guardar, textoExito, despues }) {
+  const api = estudioApi();
+  const root = String(state.projectRoot || "").trim();
+  const estadoEl = $(idEstado);
+  const boton = $(idBoton);
+  if (!api || !root || estudioAgenteCorriendo) return;
+  const mostrar = (texto) => {
+    if (estadoEl) {
+      estadoEl.hidden = false;
+      estadoEl.textContent = texto;
+    }
+  };
+  const { providerKey, baseUrl, apiKey, model } = estudioPerfilModelo();
+  if (!apiKey || !window.editcoreChat?.chat) {
+    mostrar("Falta configurar el proveedor y el modelo del proyecto (se eligen en el chat de EditCoreAI). Sin eso no se puede construir este paso.");
+    return;
+  }
+  estudioAgenteCorriendo = true;
+  if (boton) boton.disabled = true;
+  const fases = Array.isArray(etapas) && etapas.length ? etapas : ["Trabajando…"];
+  const inicio = Date.now();
+  let temporizador = null;
+  let faseSpan = null;
+  let faseManual = "";
+  const progreso = (texto) => {
+    faseManual = String(texto || "");
+    if (faseSpan) faseSpan.textContent = faseManual;
+  };
+  if (estadoEl) {
+    estadoEl.hidden = false;
+    estadoEl.innerHTML = "";
+    const fila = document.createElement("div");
+    fila.className = "estudio-trabajando";
+    const giro = document.createElement("span");
+    giro.className = "estudio-spinner";
+    const fase = document.createElement("span");
+    fase.className = "estudio-fase";
+    faseSpan = fase;
+    const reloj = document.createElement("span");
+    reloj.className = "estudio-reloj";
+    fila.append(giro, fase, reloj);
+    estadoEl.append(fila);
+    const pintar = () => {
+      const s = Math.floor((Date.now() - inicio) / 1000);
+      fase.textContent = faseManual || fases[Math.min(fases.length - 1, Math.floor(s / 7))] || fases[0];
+      reloj.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} — no cierres el panel`;
+    };
+    pintar();
+    temporizador = setInterval(pintar, 1000);
+  }
+  try {
+    const prompt = await construirPrompt(api, root);
+    if (!prompt) return false;
+    const pedir = (p) => window.editcoreChat.chat({
+      mode: state.mode,
+      baseUrl,
+      apiKey,
+      model,
+      providerKey,
+      prompt: p,
+      projectRoot: root,
+      projectId: activeProject()?.id || "",
+      permissionMode: "readonly",
+      history: [],
+    });
+    let result = await pedir(prompt);
+    let datos = estudioRescatarJson(result?.text || "");
+    if (!datos) {
+      // Un reintento automatico con la orden reforzada: la
+      // varianza del modelo no la paga el usuario pulsando
+      // otra vez a ciegas.
+      progreso("El modelo no devolvió el formato; reintentando una vez…");
+      result = await pedir(`${prompt}\n\nIMPORTANTE: responde SOLO el JSON, sin texto antes ni despues, sin explicaciones.`);
+      datos = estudioRescatarJson(result?.text || "");
+    }
+    if (!datos) {
+      mostrar("El modelo no devolvió el formato esperado y no se guardó nada. Pulsa el botón para intentarlo de nuevo.");
+      return false;
+    }
+    const guardado = await guardar(api, root, datos);
+    if (!guardado?.ok) {
+      mostrar(`No se pudo guardar: ${guardado?.error || "error desconocido"}. Nada quedó a medias.`);
+      return false;
+    }
+    // [IMAGENES AUTOMATICAS] Retratos/fotogramas: la regla de
+    // Luis es que la biblia y el storyboard NACEN con imagen,
+    // no como paso posterior. El gancho genera y fusiona.
+    const extra = typeof despues === "function" ? await despues(api, root, datos, progreso) : null;
+    mostrar(textoExito(datos, extra));
+    await cargarEstudio();
+    return true;
+  } catch (err) {
+    mostrar(`No se pudo completar: ${err?.message || String(err)}`);
+    return false;
+  } finally {
+    if (temporizador) clearInterval(temporizador);
+    estudioAgenteCorriendo = false;
+    if (boton) boton.disabled = false;
+  }
+}
+
+async function estudioGenerarRetratos(api, root, datos, progreso) {
+  const retratos = {};
+  const referencias = {};
+  let fallos = 0;
+  let primerError = "";
+  const personajes = Array.isArray(datos.biblia) ? datos.biblia : [];
+  const locaciones = Array.isArray(datos.locaciones) ? datos.locaciones : [];
+  const total = personajes.length + locaciones.length;
+  let van = 0;
+  for (const per of personajes) {
+    van += 1;
+    progreso(`Generando retratos y locaciones… ${van} de ${total} (${per.nombre})`);
+    const r = await api.generarImagen({ root, nombre: `retrato-${per.nombre}`, tamano: "portrait_4_3", prompt: estudioPromptRetrato(per.bloque, estudioEstadoActual) }).catch(() => null);
+    if (r?.ok && r.ruta) retratos[per.nombre] = r.ruta; else { fallos += 1; if (!primerError) primerError = r?.message || r?.error || "sin detalle del generador"; }
+  }
+  for (const loc of locaciones) {
+    van += 1;
+    progreso(`Generando retratos y locaciones… ${van} de ${total} (${loc.nombre})`);
+    const r = await api.generarImagen({ root, nombre: `locacion-${loc.nombre}`, tamano: "landscape_16_9", prompt: estudioPromptLocacion(loc.bloque, estudioEstadoActual) }).catch(() => null);
+    if (r?.ok && r.ruta) referencias[loc.nombre] = r.ruta; else { fallos += 1; if (!primerError) primerError = r?.message || r?.error || "sin detalle del generador"; }
+  }
+  if (Object.keys(retratos).length || Object.keys(referencias).length) {
+    await api.guardarRetratos({ root, retratos, referencias });
+  }
+  return { retratos: Object.keys(retratos).length, referencias: Object.keys(referencias).length, fallos, primerError };
+}
+
+// [PERSONAJES DEL CLIP] TODOS los personajes de la
+// biblia presentes en el clip (su nombre viaja en el
+// prompt o la descripcion, en los bloques fijos), en el
+// orden en que el texto los nombra. El fotograma
+// compuesto necesita la lista completa: la escena se
+// genera de texto y la cara de CADA uno se sustituye
+// encima, en este orden.
+function estudioReferenciasDeClip(clip, biblia) {
+  const texto = `${clip?.prompt || ""}\n${clip?.descripcion || ""}`;
+  if (!texto.trim()) return [];
+  const refs = [...(biblia || [])]
+    .filter((x) => x?.nombre && (x?.hoja || x?.retrato) && texto.includes(x.nombre))
+    .map((x) => ({ nombre: x.nombre, ruta: x.hoja || x.retrato, en: texto.indexOf(x.nombre) }))
+    .sort((a, b) => a.en - b.en)
+    .map(({ nombre, ruta }) => ({ nombre, ruta }));
+  // La placa de la locacion del clip viaja como ultima
+  // referencia: el lugar tambien es un activo bloqueado.
+  const loc = [...(estudioEstadoActual?.locaciones || [])]
+    .filter((x) => x?.nombre && x?.referencia && texto.includes(x.nombre))
+    .sort((a, b) => texto.indexOf(a.nombre) - texto.indexOf(b.nombre))[0];
+  if (loc) refs.push({ nombre: loc.nombre, ruta: loc.referencia });
+  return refs;
+}
+
+function estudioReferenciaDeClip(clip, biblia) {
+  return estudioReferenciasDeClip(clip, biblia)[0] || null;
+}
+
+// [PROCEDENCIA DEL FOTOGRAMA COMPUESTO] La firma de
+// nacimiento de un fotograma: la version del pipeline
+// (v2 = escena de texto + caras sustituidas) y las fotos
+// exactas que lo componen, en orden. Si cualquier foto
+// cambia en la biblia, la firma vigente difiere y el
+// fotograma se detecta como version anterior.
+function estudioProcedenciaDeClip(clip, biblia) {
+  const refs = estudioReferenciasDeClip(clip, biblia);
+  if (!refs.length) return "";
+  return `v2|${refs.map((r) => r.ruta).join("|")}`;
+}
+
+// [FOTOGRAMA DESACTUALIZADO] Compara la foto con la que
+// se hizo el fotograma (fotogramaRef, anotada al generarlo)
+// contra la foto VIGENTE de su personaje en la biblia. Si
+// difieren — o si el fotograma se hizo sin ninguna foto de
+// la biblia (los de texto) — el fotograma quedo anterior:
+// su tarjeta lo marca y la regeneracion lo rehace. Asi el
+// sistema se entera solo de que fotos cambiaron.
+function estudioFotogramaDesactualizado(clip, biblia) {
+  if (!clip?.fotograma) return null;
+  const refs = estudioReferenciasDeClip(clip, biblia);
+  if (!refs.length) return null;
+  if (clip.fotogramaRef === "v2|implicacion") return null;
+  if ((clip.fotogramaRef || "") === estudioProcedenciaDeClip(clip, biblia)) return null;
+  return clip.fotogramaRef
+    ? { motivo: "cambio", nombre: refs[0].nombre }
+    : { motivo: "sin-referencia", nombre: refs[0].nombre };
+}
+
+// [UN FOTOGRAMA, UNA OPERACION] Todo fotograma nace por
+// esta unica via: (1) la escena compuesta (texto + caras
+// de la biblia); (2) si el proveedor la rechaza — su
+// filtro suele comerse las escenas de implicacion — la
+// puesta filmable por implicacion: el escenario vacio y
+// los objetos, sin personas. Si ambas caen, el error
+// vuelve declarado con los dos pasos: un clip jamas queda
+// sin fotograma en silencio.
+// [DIRECCION DE CASTING] El look de los personajes es
+// una decision del proyecto (Paso 4), no un hueco que el
+// generador rellena con su estereotipo: se aplica POR
+// CODIGO en cada retrato y cada escena. Sin esta linea,
+// "Mexican" a secas producia personajes que el usuario no
+// reconoce como mexicanos (juicio de Luis, 2026-12-02).
+const ESTUDIO_CASTING_DEFECTO = "Mexican mestizo from northern Mexico (Sinaloa), light-to-medium warm brown skin, natural Mexican features, photorealistic.";
+function estudioCastingDe(e) {
+  const c = String(e?.ajustes?.casting || "").trim();
+  return c || ESTUDIO_CASTING_DEFECTO;
+}
+function estudioConCasting(prompt, e) {
+  const casting = estudioCastingDe(e);
+  const base = String(prompt || "");
+  return base.includes(casting) ? base : `${base} Casting: ${casting}.`;
+}
+// [ESTILO VISUAL DEL PROYECTO] Decision del Paso 4 que
+// se IMPONE por codigo en cada retrato, locacion y
+// fotograma (orden de Luis, 2026-12-02): si la historia
+// es con personas reales, todo sale fotorrealista; si se
+// pide dibujos animados, todo sale animado. Nunca se
+// mezcla: el estilo no es una sugerencia al generador,
+// es parte fija de cada prompt que sale de la app.
+const ESTUDIO_ESTILOS = {
+  real: { retrato: "Studio photograph of a real person", escena: "Live action film still, photorealistic, real people, shot on camera, natural skin texture." },
+  animado: { retrato: "2D animated character portrait, hand-drawn cartoon style, flat colors, clean line art", escena: "2D animated cartoon film still, hand-drawn animation, flat colors, clean line art." },
+  "3d": { retrato: "3D animated character portrait, CGI render, stylized 3D animation film look", escena: "3D animated film still, CGI render, stylized 3D animation film look." },
+  anime: { retrato: "Anime character portrait, Japanese anime style, cel shading, clean lines", escena: "Anime film still, Japanese anime style, cel shading, clean lines." },
+};
+function estudioEstiloDe(e) {
+  const k = String(e?.ajustes?.estilo || "real");
+  return ESTUDIO_ESTILOS[k] ? k : "real";
+}
+function estudioConEstilo(prompt, e) {
+  const frag = ESTUDIO_ESTILOS[estudioEstiloDe(e)].escena;
+  const base = String(prompt || "");
+  return base.includes(frag) ? base : `${base} ${frag}`;
+}
+function estudioPromptLocacion(bloque, e) {
+  const k = estudioEstiloDe(e);
+  const cierre = k === "real" ? "photorealistic, cinematic wide establishing shot." : ESTUDIO_ESTILOS[k].escena;
+  return `${bloque} Empty film location, no people, ${cierre}`;
+}
+
+function estudioPromptRetrato(bloque, e) {
+  // [RETRATO FOTOGRAFICO, NO DISENO DE PERSONAJE] La
+  // version anterior decia "character reference portrait
+  // for a film production bible" y cerraba con una lista
+  // de negaciones (NOT cartoon, NOT Pixar): flux ignora
+  // las negaciones y la frase de "referencia de personaje"
+  // empuja a diseno de animacion — la biblia regenerada
+  // salio mezclada (fotos, Pixar y torsos sin cabeza,
+  // juicio de Luis 2026-12-02). Este prompt es SOLO
+  // lenguaje fotografico positivo, con la cara y el
+  // encuadre al frente.
+  const k = estudioEstiloDe(e);
+  const base = estudioConCasting(bloque, e);
+  const fidelidad = "Follow the written description exactly: age, hair length and style, clothing and features as written.";
+  if (k === "real") return `Studio photograph of a real person: ${base} Head and shoulders portrait, the face fully visible and looking at the camera, neutral gray studio background, natural skin texture with pores, realistic facial proportions, photographic light, shot on an 85mm lens, photorealistic photograph. ${fidelidad}`;
+  return `${ESTUDIO_ESTILOS[k].retrato}: ${base} Head and shoulders portrait, the face fully visible and looking at the camera, plain gray background, consistent character design. ${fidelidad}`;
+}
+
+async function estudioGenerarUnFotograma(api, root, clip, biblia, tamano, nombre) {
+  const refs = estudioReferenciasDeClip(clip, biblia);
+  const r1 = await api.generarImagen({ root, nombre, tamano, prompt: estudioConEstilo(estudioConCasting(clip.prompt, estudioEstadoActual), estudioEstadoActual), referenciasRutas: refs.map((x) => x.ruta), formato: String(estudioEstadoActual?.ajustes?.formato || "") }).catch(() => null);
+  if (r1?.ok && r1.ruta) return { ok: true, ruta: r1.ruta, procedencia: r1.conReferencia ? estudioProcedenciaDeClip(clip, biblia) : "", error: "" };
+  const error1 = r1?.message || r1?.error || "sin detalle del generador";
+  const seguro = `Empty setting, no people, no persons, no children in the frame. ${clip.prompt} Symbolic implication staging: only the location and the objects, the moment suggested by the place alone, cinematic film still, photorealistic.`;
+  const r2 = await api.generarImagen({ root, nombre, tamano, prompt: seguro, referenciasRutas: [] }).catch(() => null);
+  if (r2?.ok && r2.ruta) return { ok: true, ruta: r2.ruta, procedencia: "v2|implicacion", error: "" };
+  return { ok: false, ruta: "", procedencia: "", error: `${error1} / respaldo por implicacion: ${r2?.message || r2?.error || "sin detalle del generador"}` };
+}
+
+async function estudioGenerarFotogramas(api, root, datos, progreso) {
+  const r0 = await api.resumen({ root }).catch(() => null);
+  const formato = r0?.estado?.ajustes?.formato || "9:16";
+  const biblia = r0?.estado?.biblia || [];
+  const tamano = formato === "16:9" ? "landscape_16_9" : formato === "1:1" ? "square" : "portrait_16_9";
+  const fotogramas = {};
+  const referencias = {};
+  const errores = {};
+  let fallos = 0;
+  let primerError = "";
+  let conReferencia = 0;
+  const clips = Array.isArray(datos.clips) ? datos.clips : [];
+  for (let i = 0; i < clips.length; i += 1) {
+    const idx = Number.isInteger(clips[i]._indice) ? clips[i]._indice : i;
+    const refs = estudioReferenciasDeClip(clips[i], biblia);
+    progreso(`Generando los fotogramas del storyboard… ${i + 1} de ${clips.length}${refs.length ? ` (escena + las caras de ${refs.map((r) => r.nombre).join(", ")})` : ""}`);
+    const u = await estudioGenerarUnFotograma(api, root, clips[i], biblia, tamano, `fotograma-t${clips[i].toma || 0}-${idx + 1}`);
+    if (u.ok) { fotogramas[idx] = u.ruta; referencias[idx] = u.procedencia; if (u.procedencia && u.procedencia !== "v2|implicacion") conReferencia += 1; } else { fallos += 1; errores[idx] = u.error; if (!primerError) primerError = u.error; }
+  }
+  if (Object.keys(fotogramas).length || Object.keys(errores).length) await api.guardarFotogramas({ root, fotogramas, referencias, errores });
+  return { fotogramas: Object.keys(fotogramas).length, fallos, primerError, conReferencia };
+}
+
+// [PRODUCIR UN CLIP] La unidad de juicio completa: del
+// fotograma al video, con los personajes creados. El
+// boton declara el costo antes del clic; el resultado se
+// declara y el video queda reproducible en la tarjeta.
+async function estudioProducirClip(indice, boton) {
+  const api = estudioApi();
+  const root = String(state.projectRoot || "").trim();
+  const e = estudioEstadoActual;
+  if (!api?.generarVideoClip || !root || !e || estudioAgenteCorriendo) return;
+  estudioAgenteCorriendo = true;
+  const etiqueta = boton ? boton.textContent : "";
+  if (boton) { boton.disabled = true; boton.textContent = "Creando el video…"; }
+  const trabajo = estudioMostrarTrabajo("estudioAgenteEstado3", ["Enviando el fotograma como primer cuadro…", "Wan esta animando el clip (1 a 3 minutos)…", "Descargando el MP4 al proyecto…"]);
+  try {
+    const r = await api.generarVideoClip({ root, indice });
+    trabajo.detener();
+    if (!r?.ok) throw new Error(r?.error || r?.message || "sin detalle del generador");
+    await cargarEstudio();
+    estudioAvisar("estudioAgenteEstado3", `Video del clip ${indice + 1} creado y guardado en el proyecto: ya se reproduce en su tarjeta. Juzgalo completo: si los personajes y el movimiento son los esperados, la cadena de creacion funciona.`);
+  } catch (err) {
+    trabajo.detener();
+    estudioAvisar("estudioAgenteEstado3", `El video del clip ${indice + 1} NO se creo: ${err?.message || String(err)}`);
+  } finally {
+    if (boton) { boton.disabled = false; boton.textContent = etiqueta; }
+    estudioAgenteCorriendo = false;
+  }
+}
+
+// [HOJA DE PERSONAJE] El activo bloqueado del personaje:
+// nace de su retrato aprobado (una sola generacion) y de
+// ahi viaja como referencia a cada fotograma.
+async function estudioGenerarHoja(nombre, boton) {
+  const api = estudioApi();
+  const root = String(state.projectRoot || "").trim();
+  if (!api?.generarHoja || !root || estudioAgenteCorriendo) return;
+  estudioAgenteCorriendo = true;
+  const etiqueta = boton ? boton.textContent : "";
+  if (boton) { boton.disabled = true; boton.textContent = "Creando su hoja…"; }
+  const trabajo = estudioMostrarTrabajo("estudioAgenteEstado2", ["Leyendo su retrato aprobado…", "Generando la hoja: frente, perfil y 3/4…", "Guardando la hoja en su tarjeta…"]);
+  try {
+    const r = await api.generarHoja({ root, nombre });
+    trabajo.detener();
+    if (!r?.ok) throw new Error(r?.error || r?.message || "sin detalle del generador");
+    await cargarEstudio();
+    estudioAvisar("estudioAgenteEstado2", `Hoja de ${nombre} creada: desde ahora es la referencia que viaja a sus fotogramas.`);
+  } catch (err) {
+    trabajo.detener();
+    estudioAvisar("estudioAgenteEstado2", `La hoja de ${nombre} NO se creo: ${err?.message || String(err)}`);
+  } finally {
+    if (boton) { boton.disabled = false; boton.textContent = etiqueta; }
+    estudioAgenteCorriendo = false;
+  }
+}
+
+// [MODIFICAR CON IA] Cada tarjeta acepta el cambio en
+// palabras del usuario (cara, vestimenta, complexion;
+// decoracion, iluminacion, dia/noche/atardecer): una llamada
+// reescribe la entrada (descripcion en espanol para el
+// usuario + texto tecnico en ingles para el motor) y su
+// imagen se regenera con el cambio aplicado.
+// [TRABAJO VISIBLE] Indicador compartido del panel:
+// circulo girando, etapa nombrada y reloj real dentro de
+// la linea de estado del paso. Lo usa <<Modificar con IA>>;
+// los pasos grandes usan el suyo dentro de
+// estudioPasoConModelo. Sin esto, una modificacion parecia
+// no hacer nada mientras corria (queja de Luis en vivo).
+function estudioMostrarTrabajo(idEstado, fases) {
+  const estadoEl = $(idEstado);
+  if (!estadoEl) return { progreso: () => {}, detener: () => {} };
+  estadoEl.hidden = false;
+  estadoEl.innerHTML = "";
+  const fila = document.createElement("div");
+  fila.className = "estudio-trabajando";
+  const giro = document.createElement("span");
+  giro.className = "estudio-spinner";
+  const fase = document.createElement("span");
+  fase.className = "estudio-fase";
+  const reloj = document.createElement("span");
+  reloj.className = "estudio-reloj";
+  fila.append(giro, fase, reloj);
+  estadoEl.append(fila);
+  const inicio = Date.now();
+  const lista = Array.isArray(fases) && fases.length ? fases : ["Trabajando\u2026"];
+  let manual = "";
+  const pintar = () => {
+    const seg = Math.floor((Date.now() - inicio) / 1000);
+    fase.textContent = manual || lista[Math.min(lista.length - 1, Math.floor(seg / 7))] || lista[0];
+    reloj.textContent = `${Math.floor(seg / 60)}:${String(seg % 60).padStart(2, "0")} \u2014 no cierres el panel`;
+  };
+  pintar();
+  const temporizador = setInterval(pintar, 1000);
+  return {
+    progreso: (t) => { manual = String(t || ""); if (manual) fase.textContent = manual; },
+    detener: () => { clearInterval(temporizador); },
+  };
+}
+
+function estudioAvisar(idEstado, texto) {
+  const el = $(idEstado);
+  if (el) {
+    el.hidden = false;
+    el.textContent = texto;
+  }
+}
+
+// [FOTO DEL USUARIO] <<Subir mi foto>>: el usuario crea
+// su imagen donde quiera (p. ej. Gemini) y la pone el
+// mismo en la tarjeta. La foto subida ES la referencia
+// oficial: se copia al proyecto y se respeta tal cual,
+// sin regenerarla ni reinterpretarla; al producir, esa
+// imagen manda (regla de Luis de imagen->video).
+function estudioSubirFoto(tipo, indice, boton) {
+  const api = estudioApi();
+  const root = String(state.projectRoot || "").trim();
+  const e = estudioEstadoActual;
+  if (!api || !root || !e) return;
+  const idEstado = tipo === "clip" ? "estudioAgenteEstado3" : "estudioAgenteEstado2";
+  const selector = document.createElement("input");
+  selector.type = "file";
+  selector.accept = "image/png,image/jpeg,image/webp";
+  selector.addEventListener("change", async () => {
+    const archivo = selector.files?.[0];
+    if (!archivo) return;
+    if (boton) boton.disabled = true;
+    try {
+      const datosUrl = await new Promise((resolve, reject) => {
+        const lector = new FileReader();
+        lector.onload = () => resolve(String(lector.result || ""));
+        lector.onerror = () => reject(new Error("No se pudo leer el archivo elegido."));
+        lector.readAsDataURL(archivo);
+      });
+      const datosBase64 = datosUrl.split(",")[1] || "";
+      const extension = (archivo.name.split(".").pop() || "").toLowerCase();
+      let nombreItem = "la tarjeta";
+      let nombreArchivo = "foto";
+      if (tipo === "clip") {
+        nombreItem = `el clip ${indice + 1}`;
+        nombreArchivo = `fotograma-clip-${indice + 1}`;
+      } else if (tipo === "locacion") {
+        nombreItem = e.locaciones?.[indice]?.nombre || nombreItem;
+        nombreArchivo = nombreItem;
+      } else {
+        nombreItem = e.biblia?.[indice]?.nombre || nombreItem;
+        nombreArchivo = nombreItem;
+      }
+      const subida = await api.guardarFotoSubida({ root, nombre: nombreArchivo, extension, datosBase64 });
+      if (!subida?.ok || !subida.ruta) throw new Error(subida?.error || "No se pudo guardar tu foto en el proyecto.");
+      if (tipo === "clip") {
+        await api.guardarFotogramas({ root, fotogramas: { [indice]: subida.ruta } });
+      } else if (tipo === "locacion") {
+        await api.guardarRetratos({ root, referencias: { [nombreItem]: subida.ruta } });
+      } else {
+        await api.guardarRetratos({ root, retratos: { [nombreItem]: subida.ruta } });
+      }
+      let desactualizados = 0;
+      if (tipo !== "clip") {
+        const bibliaNueva = (e.biblia || []).map((x) => x.nombre === nombreItem ? { ...x, retrato: subida.ruta } : x);
+        for (const c of e.storyboard?.clips || []) {
+          if (!c.fotograma || tipo === "locacion") continue;
+          const refsNuevas = estudioReferenciasDeClip(c, bibliaNueva);
+          if (refsNuevas.some((r) => r.nombre === nombreItem) && (c.fotogramaRef || "") !== estudioProcedenciaDeClip(c, bibliaNueva)) desactualizados += 1;
+        }
+      }
+      await cargarEstudio();
+      estudioAvisar(idEstado, `Tu foto quedo puesta en ${nombreItem} tal cual la subiste: es su referencia oficial y se respeta sin cambios.${desactualizados ? ` ${desactualizados} fotograma(s) del storyboard quedaron desactualizados con esta foto nueva: se rehacen en el Paso 3 con «Regenerar fotogramas con la biblia».` : ""}`);
+    } catch (err) {
+      estudioAvisar(idEstado, `Subir mi foto: ${err?.message || String(err)}`);
+    } finally {
+      if (boton) boton.disabled = false;
+    }
+  });
+  selector.click();
+}
+
+async function estudioModificarConIA(tipo, indice, cambio, boton) {
+  const api = estudioApi();
+  const root = String(state.projectRoot || "").trim();
+  const e = estudioEstadoActual;
+  if (!api || !root || !e || estudioAgenteCorriendo) return;
+  const texto = String(cambio || "").trim();
+  // [MODIFICAR SIN INSTRUCCION] Casilla vacia NO es un
+  // error ni un clic muerto: significa <<rehaz la foto tal
+  // cual, con la referencia vigente de la biblia>>. La
+  // version anterior retornaba en silencio y el boton
+  // parecia roto (juzgado en vivo por Luis: <<al darle
+  // clic no pasa nada>>). Con texto se reescribe la
+  // tarjeta; sin texto se salta directo a la foto.
+  const idEstado = tipo === "clip" ? "estudioAgenteEstado3" : "estudioAgenteEstado2";
+  estudioAgenteCorriendo = true;
+  const etiqueta = boton ? boton.textContent : "";
+  if (boton) { boton.disabled = true; boton.textContent = "Aplicando el cambio\u2026"; }
+  const trabajo = estudioMostrarTrabajo(idEstado, texto ? [
+    "Leyendo tu cambio\u2026",
+    "Reescribiendo la tarjeta con la IA\u2026",
+    "Generando la foto nueva\u2026",
+    "Guardando en el proyecto\u2026",
+  ] : [
+    "Generando la foto nueva con la referencia de la biblia\u2026",
+    "Guardando en el proyecto\u2026",
+  ]);
+  try {
+    let nombreItem = "";
+    let fotoOk = false;
+    let fotoError = "";
+    let paseNota = "";
+    if (tipo === "clip") {
+      const clips = (e.storyboard?.clips || []).map((c) => ({ ...c }));
+      const clip = clips[indice];
+      if (!clip) throw new Error("Ese clip ya no existe en el storyboard.");
+      nombreItem = `el clip ${indice + 1} de la toma ${clip.toma || ""}`;
+      if (texto) {
+      const respuesta = await estudioLlamarModelo([
+        "Un clip de un storyboard tiene esta descripci\u00f3n para el usuario (espa\u00f1ol) y este prompt t\u00e9cnico (ingl\u00e9s). Aplica el cambio que pide el usuario y responde \u00daNICAMENTE con un JSON v\u00e1lido: {\"descripcion\":\"...\",\"prompt\":\"...\"} \u2014 la descripci\u00f3n actualizada en espa\u00f1ol, el prompt actualizado en ingl\u00e9s conservando id\u00e9nticos los bloques fijos de personaje y locaci\u00f3n que ya trae.",
+        `Descripci\u00f3n actual: ${clip.descripcion || ""}`,
+        `Prompt actual: ${clip.prompt || ""}`,
+        `Cambio pedido: ${texto}`,
+      ].join("\n"));
+      const datos = estudioRescatarJson(respuesta);
+      if (!datos) throw new Error("El modelo no devolvi\u00f3 el formato esperado; no se cambi\u00f3 nada.");
+      clip.descripcion = String(datos.descripcion || clip.descripcion || "");
+      clip.prompt = String(datos.prompt || clip.prompt || "");
+      const g = await api.guardarStoryboard({ root, clips });
+      if (!g?.ok) throw new Error(g?.error || "No se pudo guardar el clip.");
+      }
+      trabajo.progreso("Generando el fotograma nuevo\u2026");
+      const formato = e.ajustes?.formato || "9:16";
+      const tamano = formato === "16:9" ? "landscape_16_9" : formato === "1:1" ? "square" : "portrait_16_9";
+      const uClip = await estudioGenerarUnFotograma(api, root, clip, e.biblia || [], tamano, `fotograma-t${clip.toma || 0}-${indice + 1}`);
+      if (uClip.ok) {
+        fotoOk = true;
+        await api.guardarFotogramas({ root, fotogramas: { [indice]: uClip.ruta }, referencias: { [indice]: uClip.procedencia } });
+        // [PASE AUTOMATICO, 2026-12-03] El fotograma nuevo
+        // sale con la identidad impuesta: el sistema toma
+        // la referencia de la biblia sin pedirle nada al
+        // usuario (regla de Luis). Su resultado se declara
+        // en el aviso final, jamas se traga en silencio.
+        if (api.paseIdentidad) {
+          const rp = await api.paseIdentidad({ root, indice, personaje: "" }).catch((e2) => ({ ok: false, error: String(e2?.message || e2) }));
+          paseNota = rp?.ok
+            ? ` El pase de identidad se aplicó con ${rp.personaje || "el personaje de la biblia"}.`
+            : ` El pase de identidad NO se aplicó: ${rp?.error || "sin detalle"}.`;
+        }
+      } else {
+        fotoError = uClip.error;
+        await api.guardarFotogramas({ root, fotogramas: {}, referencias: {}, errores: { [indice]: uClip.error } });
+      }
+    } else {
+      const esLoc = tipo === "locacion";
+      const biblia = (e.biblia || []).map((x) => ({ ...x }));
+      const locaciones = (e.locaciones || []).map((x) => ({ ...x }));
+      const item = esLoc ? locaciones[indice] : biblia[indice];
+      if (!item) throw new Error("Esa tarjeta ya no existe en la biblia.");
+      nombreItem = item.nombre || "la tarjeta";
+      if (texto) {
+      const respuesta = await estudioLlamarModelo([
+        "Una entrada de la biblia de una producci\u00f3n tiene esta descripci\u00f3n para el usuario (espa\u00f1ol) y este bloque t\u00e9cnico fijo (ingl\u00e9s). Aplica el cambio que pide el usuario y responde \u00daNICAMENTE con un JSON v\u00e1lido: {\"descripcion\":\"...\",\"bloque\":\"...\"} \u2014 la descripci\u00f3n actualizada en espa\u00f1ol y el bloque actualizado en ingl\u00e9s con el mismo estilo fijo.",
+        `Nombre: ${item.nombre}`,
+        `Descripci\u00f3n actual: ${item.descripcion || ""}`,
+        `Bloque actual: ${item.bloque || ""}`,
+        `Cambio pedido: ${texto}`,
+      ].join("\n"));
+      const datos = estudioRescatarJson(respuesta);
+      if (!datos) throw new Error("El modelo no devolvi\u00f3 el formato esperado; no se cambi\u00f3 nada.");
+      item.descripcion = String(datos.descripcion || item.descripcion || "");
+      item.bloque = String(datos.bloque || item.bloque || "");
+      const g = await api.guardarBiblia({ root, biblia, locaciones });
+      if (!g?.ok) throw new Error(g?.error || "No se pudo guardar la biblia.");
+      }
+      trabajo.progreso("Generando la foto nueva\u2026");
+      const img = await api.generarImagen({ root, nombre: `${esLoc ? "locacion" : "retrato"}-${item.nombre}`, tamano: esLoc ? "landscape_16_9" : "portrait_4_3", prompt: esLoc ? estudioPromptLocacion(item.bloque, estudioEstadoActual) : estudioPromptRetrato(item.bloque, estudioEstadoActual) }).catch((err) => ({ ok: false, message: err?.message || String(err) }));
+      if (img?.ok && img.ruta) {
+        fotoOk = true;
+        if (esLoc) await api.guardarRetratos({ root, referencias: { [item.nombre]: img.ruta } });
+        else await api.guardarRetratos({ root, retratos: { [item.nombre]: img.ruta } });
+      } else {
+        fotoError = img?.message || img?.error || "el generador no dio detalle";
+      }
+    }
+    trabajo.detener();
+    await cargarEstudio();
+    estudioAvisar(idEstado, fotoOk
+      ? (texto
+        ? `Cambio aplicado a ${nombreItem}: tarjeta actualizada y foto nueva generada.${paseNota}`
+        : `Foto nueva generada para ${nombreItem}, con la referencia vigente de la biblia (sin cambios de texto).${paseNota}`)
+      : (texto
+        ? `Cambio aplicado a ${nombreItem} en el texto, pero la foto NO se regener\u00f3: ${fotoError}. La foto anterior sigue en la tarjeta.`
+        : `La foto de ${nombreItem} NO se regener\u00f3: ${fotoError}. La foto anterior sigue en la tarjeta.`));
+  } catch (err) {
+    trabajo.detener();
+    estudioAvisar(idEstado, `Modificar con IA: ${err?.message || String(err)}`);
+    const st = $("status");
+    if (st) st.textContent = `Modificar con IA: ${err?.message || String(err)}`;
+  } finally {
+    if (boton) { boton.disabled = false; boton.textContent = etiqueta; }
+    estudioAgenteCorriendo = false;
+  }
+}
+
+$("estudioCambiarProyecto")?.addEventListener("change", async (ev) => {
+  const id = ev.target?.value || "";
+  if (!id || id === state.activeProjectId) return;
+  await selectProject(id).catch(() => undefined);
+  await cargarEstudio();
+});
+$("estudioNuevoProyectoBtn")?.addEventListener("click", () => {
+  const form = $("estudioNuevoForm");
+  if (form) form.hidden = !form.hidden;
+  if (form && !form.hidden) $("estudioNuevoNombre")?.focus();
+});
+$("estudioNuevoCrearBtn")?.addEventListener("click", async () => {
+  const nombre = String($("estudioNuevoNombre")?.value || "").trim();
+  const boton = $("estudioNuevoCrearBtn");
+  if (!nombre || !window.editcoreProject?.create) return;
+  const parentPath = window.EDITCORE_WEB_CATALOG || loadJson("editcore-project-parent", "D:\\PROGRAMAS IA");
+  if (boton) { boton.disabled = true; boton.textContent = "Creando…"; }
+  try {
+    const created = await window.editcoreProject.create({ name: nombre, parentPath, template: "blank", install: false, runId: uid() });
+    if (!created?.root) throw new Error("No se pudo crear la carpeta del proyecto.");
+    const saved = await window.editcoreProject.save({ root: created.root, name: created.name });
+    if (!saved?.ok) throw new Error("El proyecto se creó, pero EditCore no confirmó su persistencia.");
+    const project = projectForRoot(created.root, created.name);
+    state.activeProjectId = project.id;
+    saveProjects();
+    await selectProject(project.id);
+    const form = $("estudioNuevoForm");
+    if (form) form.hidden = true;
+    await cargarEstudio();
+  } catch (err) {
+    const st = $("status");
+    if (st) st.textContent = `Nuevo proyecto de cine: ${err?.message || String(err)}`;
+  } finally {
+    if (boton) { boton.disabled = false; boton.textContent = "Crear y abrir aquí"; }
+  }
+});
+$("estudioReiniciarBtn")?.addEventListener("click", async () => {
+  // [EMPEZAR DE CERO] Dos toques: el primero arma el boton y
+  // dice exactamente que se borra; el segundo ejecuta. Borra
+  // solo el estado de la produccion y la copia del guion
+  // oficial del panel: el guion original del usuario y sus
+  // archivos jamas se tocan.
+  const api = estudioApi();
+  const root = String(state.projectRoot || "").trim();
+  const boton = $("estudioReiniciarBtn");
+  if (!api || !root || !boton) return;
+  if (boton.dataset.armado !== "1") {
+    boton.dataset.armado = "1";
+    boton.textContent = "Se borra la producción de este proyecto (biblia, storyboard, ajustes y la copia del guion oficial). Tu guion original NO se toca. Pulsa de nuevo para confirmar.";
+    setTimeout(() => {
+      if (boton.dataset.armado === "1") {
+        delete boton.dataset.armado;
+        boton.textContent = "Limpiar todo y empezar de cero";
+      }
+    }, 8000);
+    return;
+  }
+  delete boton.dataset.armado;
+  boton.textContent = "Limpiar todo y empezar de cero";
+  const r = await api.reiniciar({ root });
+  if (r?.ok) await cargarEstudio();
+  else {
+    const st = $("status");
+    if (st) st.textContent = r?.error || "No se pudo limpiar la producción.";
+  }
+});
+
 $("welcomeViewAllBtn")?.addEventListener("click", () => {
   openProjectsDialog();
 });
@@ -17874,11 +20233,24 @@ $("visualEditBtn")?.addEventListener("click", () => {
     $("status").textContent = err?.message || String(err);
   });
 });
-$("visualEditBtnChat")?.addEventListener("click", () => {
-  toggleVisualEdit().catch((err) => {
-    $("status").textContent = err?.message || String(err);
-  });
+// [CHAT GENERAL Y SKILLS, 2026-12-04] La puerta «+
+// General» de la barra de chats: abre la conversación sin
+// proyecto que el motor ya soportaba (su puerta vivía
+// solo en la pantalla de inicio). No cierra ni toca el
+// proyecto abierto: es un registro más en la lista.
+$("chatGeneralBtn")?.addEventListener("click", () => {
+  try { agregarChatGeneral(); } catch (err) { $("status").textContent = err?.message || String(err); }
 });
+
+// [BOTON SKILLS FUERA, 2026-12-07] Luis lo ordeno: el
+// boton no hacia nada en vivo y, sin una funcion como la
+// de Buzzy, sobraba en la superficie. Salen el boton y
+// su panel del chat, con todo su cableado. El MOTOR de
+// skills no se toca: el emparejamiento automatico por
+// turno sigue eligiendo, la corrida sigue declarando la
+// skill fijada que un chat ya trajera y main la sigue
+// aplicando al ensamblar el prompt; el catalogo sigue
+// vivo por el puente del preload para quien lo use.
 $("closeBrowserInspectBtn")?.addEventListener("click", () => {
   $("browserInspectPanel")?.classList.add("hidden");
 });

@@ -31,6 +31,49 @@ function failure(error) {
   return { ok: false, success: false, code, error: CREDIT_ERRORS[code] || error?.message || code };
 }
 
+/**
+ * La base de producción (montada a mano, no desde estas migraciones) devuelve el resumen de ME AI
+ * con OTRO contrato que el del repo: los periodos vienen anidados en `periods`
+ * (periods.today / periods.this_month / periods.all_time), la última foto como `latest_snapshot`
+ * (at / panel_limit / panel_used / panel_remaining) y sin llave `week`. El panel lee
+ * today/week/month/latest en el nivel superior; sin este aplanado pinta «Midiendo…» para siempre
+ * aunque la base sí calcule los periodos. Se normaliza aquí, en el único punto por el que pasa
+ * el resumen antes de llegar al panel, sin tocar el resto del objeto.
+ */
+function normalizeMeaiSummary(summary) {
+  if (!summary || typeof summary !== "object") return summary;
+  const periods = summary.periods && typeof summary.periods === "object" ? summary.periods : null;
+  if (periods) {
+    if (summary.today == null && periods.today != null) summary.today = periods.today;
+    if (summary.week == null && periods.week != null) summary.week = periods.week;
+    if (summary.month == null && (periods.month != null || periods.this_month != null)) {
+      summary.month = periods.month != null ? periods.month : periods.this_month;
+    }
+    if (summary.all_time == null && periods.all_time != null) summary.all_time = periods.all_time;
+  }
+  if (summary.latest == null && summary.latest_snapshot && typeof summary.latest_snapshot === "object") {
+    const ls = summary.latest_snapshot;
+    summary.latest = {
+      taken_at: ls.at ?? null,
+      limit_panel: ls.panel_limit ?? null,
+      used_panel: ls.panel_used ?? null,
+      remaining_panel: ls.panel_remaining ?? null,
+    };
+  }
+  // El resumen de producción tampoco trae el gasto diario ni los días que alcanza el
+  // saldo (el panel los pinta «—»): se derivan de la semana ya calculada y del saldo
+  // restante de la última foto, solo cuando la base no los entrega.
+  const weekPanel = Number(summary.week?.meai_panel);
+  if (summary.daily_panel == null && Number.isFinite(weekPanel) && weekPanel > 0) {
+    summary.daily_panel = weekPanel / 7;
+  }
+  const remaining = Number(summary.latest?.remaining_panel);
+  if (summary.days_left == null && Number(summary.daily_panel) > 0 && Number.isFinite(remaining)) {
+    summary.days_left = Math.floor(remaining / Number(summary.daily_panel));
+  }
+  return summary;
+}
+
 function fromServer(data) {
   if (data && data.ok === false) {
     const code = String(data.error || "SERVER");
@@ -151,7 +194,17 @@ class CreditLedger extends EventEmitter {
     }
     try {
       const summary = await this.auth.rpc("editcoreai_admin_meai_summary");
-      return { ok: true, success: true, live, liveError, summary };
+      // La semana no la entrega el resumen de producción: se pide a su función propia
+      // (public.editcoreai_admin_meai_week) y se adjunta ANTES de normalizar, porque de
+      // ella se deriva también el gasto diario. Si aún no existe en la base, la columna
+      // queda en «Midiendo…» sin romper el resto del panel.
+      if (summary && typeof summary === "object" && summary.week == null) {
+        try {
+          const week = await this.auth.rpc("editcoreai_admin_meai_week");
+          if (week != null) summary.week = week;
+        } catch { /* la función de semana aún no está creada en la base */ }
+      }
+      return { ok: true, success: true, live, liveError, summary: normalizeMeaiSummary(summary) };
     } catch (error) {
       return { ...failure(error), live, liveError };
     }
@@ -268,6 +321,16 @@ class CreditLedger extends EventEmitter {
     }
   }
 
+  async adminDeleteUser({ email } = {}) {
+    try {
+      return fromServer(await this.auth.rpc("editcoreai_admin_delete_user", {
+        p_email: String(email || "").trim(),
+      }));
+    } catch (error) {
+      return failure(error);
+    }
+  }
+
   async adminPayments() {
     try {
       return { ok: true, success: true, payments: await this.auth.rpc("editcoreai_admin_payments") };
@@ -341,4 +404,4 @@ class CreditLedger extends EventEmitter {
 
 const creditLedgerInstance = new CreditLedger();
 
-module.exports = { CreditLedger, creditLedger: creditLedgerInstance, CREDIT_ERRORS, balanceView, usageMeter };
+module.exports = { CreditLedger, creditLedger: creditLedgerInstance, CREDIT_ERRORS, balanceView, usageMeter, normalizeMeaiSummary };

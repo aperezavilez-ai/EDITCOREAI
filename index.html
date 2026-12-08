@@ -734,6 +734,15 @@
               <small>Conversación libre, sin carpeta</small>
             </span>
           </button>
+          <button id="welcomeStudioBtn" type="button" class="welcome-action-card">
+            <span class="welcome-action-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><rect x="3" y="5" width="18" height="14" rx="2.5" stroke="currentColor" stroke-width="1.6"/><path d="M10 9.2v5.6l4.8-2.8L10 9.2Z" fill="currentColor"/></svg>
+            </span>
+            <span class="welcome-action-text">
+              <strong>CineditCore</strong>
+              <small>Estudio de producción con IA: guion, personajes, storyboard</small>
+            </span>
+          </button>
         </div>
         <div class="welcome-recents">
           <div class="welcome-recents-head">
@@ -742,6 +751,64 @@
           </div>
           <div id="welcomeRecentList" class="welcome-recent-list" role="list"></div>
         </div>
+      </div>
+    </section>
+
+    <!-- [PANEL DE VIDEO — FASE A] Estudio de Video: la produccion
+         vive en esta superficie paso a paso, no en el chat. El
+         estado se guarda en el proyecto (.editcore/estudio.json);
+         el agente crea los productos y el usuario los revisa,
+         edita y aprueba aqui. -->
+    <section id="estudioPanel" class="estudio-panel" hidden aria-hidden="true">
+      <div class="estudio-inner estudio-split">
+        <aside id="estudioChatSlot" class="estudio-chat-slot" aria-label="Conversación con el director"></aside>
+        <div class="estudio-canvas-col">
+          <div class="estudio-canvas-top">
+            <div class="estudio-canvas-grupo">
+              <select id="estudioCambiarProyecto" class="estudio-ghost estudio-select-min" aria-label="Proyecto de cine"></select>
+              <button id="estudioNuevoProyectoBtn" type="button" class="estudio-ghost">+ Nuevo</button>
+            </div>
+            <div class="estudio-canvas-grupo">
+              <button id="estudioReiniciarBtn" type="button" class="estudio-ghost estudio-ghost-peligro">Limpiar todo</button>
+              <button id="estudioCerrarBtn" type="button" class="estudio-ghost estudio-ghost-primary">Volver</button>
+            </div>
+          </div>
+          <div id="estudioNuevoForm" class="estudio-nuevo-flotante" hidden>
+            <input id="estudioNuevoNombre" class="estudio-input" placeholder="Nombre de la película o serie…" />
+            <button id="estudioNuevoCrearBtn" type="button" class="estudio-btn estudio-btn-primary">Crear y abrir aquí</button>
+          </div>
+          <div class="estudio-vista-toggle" role="group" aria-label="Vista del área de trabajo">
+            <button id="estudioVistaCanvasBtn" type="button" class="estudio-ghost estudio-vista-activa">Canvas</button>
+            <button id="estudioVistaTableroBtn" type="button" class="estudio-ghost">Tablero</button>
+            <span class="estudio-canvas-ayuda-txt">Arrastra los nodos para acomodarlos · Rueda del ratón: zoom · Arrastra el fondo para moverte</span>
+          </div>
+          <div id="estudioCanvasWrap" class="estudio-canvas-wrap">
+            <div id="estudioCanvasMundo" class="estudio-canvas-mundo">
+              <svg id="estudioCanvasHilos" class="estudio-canvas-hilos" aria-hidden="true"></svg>
+              <div id="estudioCanvasNodos" class="estudio-canvas-nodos"></div>
+            </div>
+            <div id="estudioCanvasVacio" class="estudio-canvas-vacio" hidden>El canvas está vacío todavía. Pide al director que cargue el guion y cree la biblia: personajes, locaciones y clips aparecerán aquí como nodos conectados.</div>
+            <div class="estudio-canvas-tools" role="group" aria-label="Herramientas de visualización del canvas">
+              <button id="estudioZoomMenosBtn" type="button" title="Alejar la vista">−</button>
+              <button id="estudioZoomMasBtn" type="button" title="Acercar la vista">+</button>
+              <button id="estudioEncajarBtn" type="button" title="Encajar todo el mapa en la ventana">Encajar</button>
+              <button id="estudioZoom100Btn" type="button" title="Vista al 100%">100%</button>
+            </div>
+          </div>
+          <div class="estudio-tablero" id="estudioTablero" hidden>
+            <div id="estudioTableroContenido" class="estudio-lienzo"></div>
+          </div>
+          <div class="estudio-pildoras">
+            <button id="estudioAccionPreparar" type="button" class="estudio-accion">Preparar todo el guion</button>
+            <button id="estudioAccionProducir" type="button" class="estudio-accion">Producir el alcance</button>
+            <button id="estudioAccionMontar" type="button" class="estudio-accion">Montar lo producido</button>
+            <span id="estudioPrepararEstado" class="estudio-note" role="status" aria-live="polite"></span>
+          </div>
+        </div>
+      </div>
+      <div id="estudioZoom" class="estudio-zoom" hidden>
+        <img id="estudioZoomImg" alt="Vista completa">
+        <div id="estudioZoomPie" class="estudio-zoom-pie"></div>
       </div>
     </section>
 
@@ -802,6 +869,7 @@
         <span id="agentSpecialistBadge" class="agent-specialist-badge is-idle" hidden aria-live="polite">Agente</span>
         <div id="chatTabs" class="chat-tabs" role="tablist"></div>
         <button id="newChatBtn" class="chat-tab-new" type="button" title="Nuevo chat" aria-label="Nuevo chat">+</button>
+        <button id="chatGeneralBtn" class="chat-tab-general" type="button" title="Chat general: conversación sin proyecto. No cierra ni toca el proyecto abierto" aria-label="Chat general">+ General</button>
         <button id="closeActiveChatBtn" class="chat-tab-trash" type="button" title="Cerrar chat actual" aria-label="Cerrar chat actual">
           <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M6 2h4l1 1h3v1H2V3h3l1-1zm-2 4h8l-.7 8.1A1 1 0 0 1 10.3 15H5.7a1 1 0 0 1-1-.9L4 6z"/></svg>
         </button>
@@ -862,7 +930,6 @@
           <button id="permissionsBtn" type="button" aria-haspopup="menu" aria-expanded="false" title="Permisos paso a paso (Pregunta antes de escribir o ejecutar)" aria-label="Permisos">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
           </button>
-          <button id="visualEditBtnChat" type="button" title="Edición visual del proyecto en el Navegador: doble clic en un texto para editarlo, clic para color o foto; se guarda solo en el archivo" aria-label="Edición visual">&#9998; Editar</button>
           <span class="composer-spacer"></span>
           <div class="model-picker-wrap">
             <button id="modelPickerBtn" type="button" class="model-picker-btn" aria-haspopup="listbox" aria-expanded="false" title="Seleccionar modelo">

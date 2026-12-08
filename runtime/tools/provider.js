@@ -292,6 +292,12 @@ async function callChat({
   // fresco antes de matar el turno.
   refreshApiKey = null,
   onSessionRefreshed = null,
+  // [MEDIDOR ADMIN, 2026-12-03] Reporte de uso por llamada: se
+  // invoca tras cada intento exitoso con el perfil que sirvio y
+  // el uso normalizado. Main lo conecta SOLO para medir el uso
+  // directo de ME AI del administrador; medir nunca tumba el
+  // turno (el llamador y este punto tragan cualquier error).
+  onUsageReport = null,
   // [EDITCORE-V500-A4] Frontera del prefijo (ver callChatSingleAttempt).
   cachePrefixEndIndex = -1,
 }) {
@@ -361,6 +367,15 @@ async function callChat({
           cachePrefixEndIndex,
         });
         if (result?.sawContent) streamedAny = true;
+        if (typeof onUsageReport === "function" && result?.usage) {
+          try {
+            onUsageReport({
+              baseUrl: currentProfile.apiBaseUrl,
+              model: currentProfile.model,
+              usage: result.usage,
+            });
+          } catch { /* medir nunca tumba el turno */ }
+        }
         return result;
       } catch (err) {
         lastError = err;

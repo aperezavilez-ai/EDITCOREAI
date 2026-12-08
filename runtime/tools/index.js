@@ -57,14 +57,29 @@ async function construirMemoria(inputN, helpers) {
         partes.push(`Aviso del sistema: la búsqueda del Cerebro no respondió en ${BUSQUEDA_CEREBRO_MS / 1000} s en este turno; el turno trabaja sin recuerdos semánticos. La memoria local del proyecto (.editcore/memory.json), si existe, sí viene incluida en este bloque.`);
       }
       const textos = [];
+      // [CORRECCIÓN CEREBRO-SESIONES — 2026-12-01] Las entradas de
+      // tipo «session» son el registro de turnos anteriores del
+      // propio agente (el puente guarda la respuesta completa de
+      // cada turno en el Cerebro): inyectarlas automáticamente en
+      // turnos nuevos del mismo proyecto contamina chats ajenos
+      // con prosa vieja — el expediente de una investigación
+      // apareció verbatim en turnos de análisis sin relación,
+      // recuperado con un umbral vectorial de 0.15 que no exige
+      // relación real con el pedido. La inyección automática solo
+      // trae conocimiento del proyecto (decisiones, arquitectura,
+      // preferencias); el registro de sesiones sigue disponible
+      // para la búsqueda deliberada con brain_search.
+      const esSesion = (h) => !!h && typeof h === "object" && String(h.type || "").toLowerCase() === "session";
       if (Array.isArray(out)) {
         for (const h of out) {
+          if (esSesion(h)) continue;
           const t = typeof h === "string" ? h : (h?.text || h?.content || "");
           if (t) textos.push(h?.neuralMatch ? `[Red Neuronal] ${t}` : t);
         }
       } else if (out && typeof out === "object") {
         for (const clave of ["memory", "knowledge", "catalog"]) {
           for (const h of (Array.isArray(out[clave]) ? out[clave] : [])) {
+            if (esSesion(h)) continue;
             const t = typeof h === "string" ? h : (h?.text || h?.content || h?.description || "");
             if (t) textos.push(h?.neuralMatch ? `[Red Neuronal] ${t}` : t);
           }

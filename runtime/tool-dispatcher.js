@@ -86,6 +86,8 @@ function normalizeToolInput(canonicalName, input) {
     if (value.outputDir === undefined) value.outputDir = value.dir || value.output_dir || value.folder || "public/assets";
     if (value.aspectRatio === undefined) value.aspectRatio = value.aspect_ratio || value.ratio || "";
     if (value.filename === undefined) value.filename = value.fileName || value.file_name || value.name || "";
+    if (!Array.isArray(value.referenciasRutas) && Array.isArray(value.referencias)) value.referenciasRutas = value.referencias;
+    if (value.imagenRuta === undefined) value.imagenRuta = value.fotogramaRuta || value.imagen || "";
   }
   return value;
 }

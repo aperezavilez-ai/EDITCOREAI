@@ -47,7 +47,7 @@ test("la cadena de descarga existe: preload, handler y tarjeta", () => {
   assert.match(seg, /\(\$\{n\}\)/); // numeración ante choque de nombre
   const renderer = fs.readFileSync(path.join(raizRepo, "renderer.js"), "utf8");
   const j = renderer.indexOf("function pintarArchivosEntregados");
-  const segR = renderer.slice(j, j + 2400);
+  const segR = renderer.slice(j, j + 3400); // la funcion entera: la tarjeta ahora tambien pinta el reproductor de video (2026-12-02)
   assert.match(segR, /downloadFile/);
   assert.match(segR, /En Descargas/);
 });
