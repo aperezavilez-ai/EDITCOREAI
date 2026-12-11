@@ -6,9 +6,25 @@ const path = require("node:path");
  * Guardián de seguridad y control de acceso basado en roles (RBAC).
  * Protege la carpeta raíz de EditCoreAI para que solo el Administrador Total tenga acceso de modificación.
  */
+// Comparacion canonica de rutas: el mundo de EditCoreAI es Windows
+// (D:\PROGRAMAS IA\...). Resolver con el path del anfitrion hacia que en
+// POSIX una ruta con barras invertidas se tratara como un solo nombre
+// relativo y el startsWith jamas casara: el guardia fallaba ABIERTO (un
+// usuario estandar resultaba "fuera del core" y podia escribirlo). Se
+// resuelve con semantica win32 cuando la ruta trae unidad o barras
+// invertidas y se compara en minusculas con separador unico, el mismo
+// criterio de comparacion que project-path-policy.js ya usa.
+function normalizeForCompare(p) {
+  const raw = String(p || "").trim();
+  if (!raw) return "";
+  const esWindows = /^[a-zA-Z]:[\\/]/.test(raw) || raw.includes("\\");
+  const resolved = esWindows ? path.win32.resolve(raw) : path.resolve(raw);
+  return resolved.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+}
+
 class RolePolicyGuard {
   constructor(options = {}) {
-    this.coreRoot = path.resolve(options.editcoreRoot || options.coreRoot || process.cwd());
+    this.coreRoot = normalizeForCompare(options.editcoreRoot || options.coreRoot || process.cwd());
   }
 
   /**
@@ -28,8 +44,8 @@ class RolePolicyGuard {
       return { allowed: true, role: "user" };
     }
 
-    const resolvedTarget = path.resolve(targetPath);
-    const isInsideCore = resolvedTarget === this.coreRoot || resolvedTarget.startsWith(this.coreRoot + path.sep);
+    const resolvedTarget = normalizeForCompare(targetPath);
+    const isInsideCore = resolvedTarget === this.coreRoot || resolvedTarget.startsWith(`${this.coreRoot}/`);
 
     if (isInsideCore) {
       return {

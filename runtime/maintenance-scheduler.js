@@ -1,6 +1,15 @@
 "use strict";
 
-const { Notification } = require("electron");
+// Guardia de la casa: Notification solo existe dentro de Electron; el
+// require desnudo al cargar mataba el modulo en cualquier contexto Node
+// (la logica de config/registro no depende de Electron). Sin Electron,
+// las notificaciones simplemente no se emiten.
+let Notification = null;
+try {
+  ({ Notification } = require("electron"));
+} catch {
+  Notification = null;
+}
 const { checkAllProjects } = require("./project-maintainer");
 
 const CONFIG_KEY = "editcore-maintenance-scheduler";
@@ -98,7 +107,7 @@ async function runMaintenanceCheck({
     },
   });
   const config = getSchedulerConfig(readSecureState);
-  if (notify && config.notifyOnIssues && unhealthy.length > 0 && Notification.isSupported()) {
+  if (notify && config.notifyOnIssues && unhealthy.length > 0 && Notification && Notification.isSupported()) {
     const names = unhealthy.slice(0, 3).map((item) => item.name).join(", ");
     new Notification({
       title: "EDITCOREAI — alertas de mantenimiento",

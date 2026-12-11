@@ -29,13 +29,37 @@ class MultiAgentSidecarManager {
     });
   }
 
+  _interpreteConLibreriasDelMotor(cmd) {
+    // El motor (multiagent-engine/server.py) importa psutil, uvicorn,
+    // fastapi y pydantic: un interprete que solo EJECUTA no basta, tiene
+    // que importar esas librerias o el motor muere en el primer import y
+    // el arranque se cuelga hasta el timeout. Se verifica importando.
+    try {
+      execSync(`"${cmd}" -c "import psutil, uvicorn, fastapi, pydantic"`, { stdio: 'ignore', timeout: 10000, windowsHide: true });
+      return true;
+    } catch { return false; }
+  }
+
   _resolvePython() {
-    // 1. Check research_multiagent/poc_venv
+    // 1. Check research_multiagent/poc_venv (verificado por librerias:
+    // un venv existente pero sin las librerias del motor no sirve)
     const venvPython = path.join('D:', 'PROGRAMAS IA', 'research_multiagent', 'poc_venv', 'Scripts', 'python.exe');
-    if (fs.existsSync(venvPython)) {
+    if (fs.existsSync(venvPython) && this._interpreteConLibreriasDelMotor(venvPython)) {
       return venvPython;
     }
-    // 2. Default to python
+    // 2. Candidatos VERIFICADOS por las librerias del motor, no solo por
+    // ejecutar: el respaldo desnudo a 'python' dejaba morir el spawn con
+    // ENOENT en maquinas sin ese alias, y un 'python' sin librerias
+    // arrancaba un motor condenado al primer import.
+    for (const candidato of ['python', 'python3', 'py']) {
+      if (this._interpreteConLibreriasDelMotor(candidato)) {
+        return candidato;
+      }
+    }
+    // 3. Sin interprete con librerias: degradacion DECLARADA. Se devuelve
+    // 'python' para no romper la construccion, pero el aviso nombra la
+    // causa y el remedio en vez de un timeout sin explicacion.
+    console.warn('[MultiAgentSidecar] Ningun interprete con las librerias del motor (psutil, uvicorn, fastapi, pydantic). El motor multiagente no arrancara hasta crear el poc_venv de research_multiagent con esas librerias.');
     return 'python';
   }
 

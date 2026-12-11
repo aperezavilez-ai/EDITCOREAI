@@ -2,6 +2,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const crypto = require("crypto");
 
 /**
  * Snapshots / Checkpoints de EditCoreAI.
@@ -20,10 +21,12 @@ function latestPath(projectRoot) {
   return path.join(snapshotsRoot(projectRoot), LATEST_NAME);
 }
 
+let snapshotSeq = 0;
+
 function stampId() {
   const d = new Date();
   const pad = (n) => String(n).padStart(2, "0");
-  return [
+  const stamp = [
     d.getFullYear(),
     pad(d.getMonth() + 1),
     pad(d.getDate()),
@@ -34,6 +37,16 @@ function stampId() {
     "-",
     String(d.getMilliseconds()).padStart(3, "0"),
   ].join("");
+  // Unicidad obligatoria: varias escrituras de un mismo turno pueden caer
+  // en el mismo milisegundo (write_file tras write_file). Sin sufijo, esos
+  // snapshots compartirian directorio y el manifiesto del ultimo pisaria al
+  // de los anteriores: checkpoints perdidos en silencio y Revert Turn
+  // restaurando solo el ultimo archivo. La secuencia (con relleno) conserva
+  // el orden lexicografico dentro del milisegundo — los listados ordenan
+  // por nombre — y el sufijo aleatorio evita colisiones entre procesos,
+  // mismo criterio que a2a-protocol para sus ids.
+  snapshotSeq = (snapshotSeq + 1) % 10000;
+  return `${stamp}-${String(snapshotSeq).padStart(4, "0")}-${crypto.randomBytes(3).toString("hex")}`;
 }
 
 function safeRel(projectRoot, rel) {

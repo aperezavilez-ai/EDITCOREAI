@@ -3,6 +3,21 @@
 // chats, el boton Skills que sustituye al «Editar» muerto
 // de la barra del chat, la skill fijada que manda en el
 // prompt, y el IPC del catalogo.
+//
+// ENMIENDA 2026-12-10 (al cien): el 2026-12-07 el propio
+// Luis ordeno sacar el boton Skills y su panel de la
+// superficie (commit c23f234: «El boton Skills y su panel
+// salen de la superficie por orden de Luis (el motor y el
+// matching automatico quedan intactos)»). Esa orden es
+// POSTERIOR a esta bateria y manda sobre ella: SG-3 y SG-4
+// congelan ahora el contrato vigente — puerta + General
+// presente, Editar muerto fuera, boton/panel Skills FUERA
+// de la superficie, y el motor (fijada en la corrida,
+// aplicarSkillFijada en main, puente del catalogo) intacto.
+// Si Luis ordena devolver el boton, estas dos aserciones
+// se invierten de nuevo; mientras tanto, resucitar la
+// superficie por una bateria vieja seria desobedecer su
+// ultima orden.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -35,8 +50,9 @@ test("SG-2: la skill fijada llega al prompt ensamblado", () => {
 test("SG-3: la superficie trae la puerta y el boton; el Editar muerto salio del chat", () => {
   const html = leer("index.html");
   assert.ok(html.includes('id="chatGeneralBtn"'), "falta la puerta + General");
-  assert.ok(html.includes('id="skillsBtnChat"'), "falta el boton Skills");
-  assert.ok(html.includes('id="skillsPanelChat"'), "falta el panel de skills");
+  // Fuera por orden de Luis del 2026-12-07 (c23f234); ver la enmienda arriba.
+  assert.ok(!html.includes('id="skillsBtnChat"'), "el boton Skills volvio a la barra (salio por orden de Luis, c23f234)");
+  assert.ok(!html.includes('id="skillsPanelChat"'), "el panel de skills volvio a la superficie (salio por orden de Luis, c23f234)");
   assert.ok(!html.includes("visualEditBtnChat"), "el Editar duplicado sigue en la barra del chat");
   assert.ok(html.includes('id="visualEditBtn"'), "la edicion visual perdio su boton en la vista previa");
   const renderer = leer("renderer.js");
@@ -67,7 +83,10 @@ test("SG-4: el cableado completo de la puerta, la fijada y el catalogo", () => {
   assert.ok(renderer.includes('$("chatGeneralBtn")?.addEventListener'), "la puerta no esta escuchada");
   assert.ok(renderer.includes("agregarChatGeneral()"), "la puerta no pasa por agregarChatGeneral");
   assert.ok(renderer.includes("skillFijada: (activeChat(project)?.skillFijada"), "la corrida no declara la skill fijada");
-  assert.ok(renderer.includes("window.editcoreSkills.list()"), "el panel no pide el catalogo por el puente");
+  // El panel que pedia el catalogo salio con el boton (orden de Luis,
+  // c23f234); el puente editcoreSkills sigue expuesto en preload (SG-6)
+  // y el renderer no debe referenciar el panel retirado.
+  assert.ok(!renderer.includes("skillsPanelChat"), "el renderer aun referencia el panel Skills retirado (c23f234)");
   const main = leer("main.js");
   assert.ok(main.includes("skillsEngine.aplicarSkillFijada("), "main no aplica la fijada al ensamblar");
   assert.ok(main.includes("input?.skillFijada"), "main no lee la fijada de la corrida");

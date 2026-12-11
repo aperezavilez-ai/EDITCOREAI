@@ -104,11 +104,16 @@ test("el script inyectado es sintácticamente válido y trae el editor", () => {
 test("cableado: botón, preload, handler y sondeo del anfitrión", () => {
   const html = fs.readFileSync(path.join(raizRepo, "index.html"), "utf8");
   assert.match(html, /id="visualEditBtn"/);
-  // El botón TAMBIÉN vive bajo el cuadro del chat (donde Luis
-  // lo busca, como en Lovable) y ambos reflejan el estado.
-  assert.match(html, /id="visualEditBtnChat"/);
+  // El gemelo bajo el cuadro del chat (visualEditBtnChat) salio de la
+  // superficie por orden de Luis del 2026-12-04 (de73bef: «el Editar
+  // muerto sale de la barra del chat») y SG-3 congela su ausencia: las
+  // dos baterias se contradecian y manda la orden posterior del dueno.
+  // El objeto de esta bateria — la edicion visual cableada de punta a
+  // punta (boton, preload, handler, sondeo) — se verifica completo con
+  // el boton superviviente de la vista previa.
+  assert.ok(!html.includes("visualEditBtnChat"), "el Editar retirado volvio a la barra del chat");
   assert.match(fs.readFileSync(path.join(raizRepo, "renderer.js"), "utf8"), /reflejarEstadoVisualEdit/);
-  assert.match(fs.readFileSync(path.join(raizRepo, "renderer.js"), "utf8"), /visualEditBtnChat/);
+  assert.ok(!fs.readFileSync(path.join(raizRepo, "renderer.js"), "utf8").includes("visualEditBtnChat"), "el renderer aun escucha el Editar retirado del chat");
   const preload = fs.readFileSync(path.join(raizRepo, "preload.js"), "utf8");
   assert.match(preload, /applyVisualEdit: \(input = \{\}\) => ipcRenderer\.invoke\("project:apply-visual-edit", input\)/);
   const main = fs.readFileSync(path.join(raizRepo, "main.js"), "utf8");

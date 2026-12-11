@@ -6,7 +6,16 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 
 const PROGRAMAS_IA_ROOT = "D:\\PROGRAMAS IA\\";
-const USER_DATA_DIR = require("electron").app?.getPath?.("userData") || path.join(process.cwd(), ".editcore");
+// Con la guardia de la casa (extra-tools, tools.js, auth-manager): fuera del
+// proceso Electron el require lanza y el respaldo jamas se alcanzaba; el
+// modulo entero moria al cargar en cualquier contexto Node (baterias, CLI).
+const USER_DATA_DIR = (() => {
+  try {
+    return require("electron").app?.getPath?.("userData") || path.join(process.cwd(), ".editcore");
+  } catch {
+    return path.join(process.cwd(), ".editcore");
+  }
+})();
 const STATE_FILE = path.join(USER_DATA_DIR, "ecosystem-state.json");
 const CACHE_TTL_MS = 5 * 60 * 1000;
 
