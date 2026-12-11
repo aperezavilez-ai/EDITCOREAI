@@ -10,7 +10,6 @@ const { unifiedSearch } = require("./unified-search");
 const { planDiagnostics, runDiagnostics } = require("./post-write-diagnostics");
 const { semanticSearch } = require("./semantic-index");
 const { registerBuiltinMultimodalTools } = require("./tool-dispatcher");
-const { registerEstudioTools } = require("./estudio-tools");
 const { runParallelExplore, runSubagent } = require("./subagent-runner");
 const { browserInteract } = require("./browser-interact");
 const { proposeDiff, applyDiff } = require("./diff-preview");
@@ -172,11 +171,6 @@ function registerAgentCapabilityTools(dispatcher, {
         : null,
     }),
   });
-
-  // [PUENTE DEL ESTUDIO] El agente lee el estado de la
-  // produccion siempre; las escrituras del estudio solo
-  // se registran con canWrite, dentro de registerEstudioTools.
-  registerEstudioTools(dispatcher, { rootPath, canWrite });
 
   if (canWrite) {
     registerBuiltinMultimodalTools(dispatcher, { rootPath, canWrite: true });

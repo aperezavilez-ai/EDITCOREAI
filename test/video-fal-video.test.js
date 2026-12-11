@@ -1,8 +1,8 @@
 // Bateria de VIDEO IMAGEN->VIDEO VIA FAL (2026-12-02).
-// El video de un clip de CineditCore nace de su fotograma
-// (Wan 2.5 image-to-video en fal): el fotograma es el
-// primer cuadro (image_url, data URI aceptada) y el
-// prompt dirige el movimiento. Contrato verificado contra
+// El video nace de una imagen del proyecto (Wan 2.5
+// image-to-video en fal): la imagen es el primer cuadro
+// (image_url, data URI aceptada) y el prompt dirige el
+// movimiento. Contrato verificado contra
 // la documentacion oficial de fal (prompt e image_url
 // requeridos; resolution 480p/720p/1080p; duration 5/10;
 // salida video.url). Probado contra un servidor local que

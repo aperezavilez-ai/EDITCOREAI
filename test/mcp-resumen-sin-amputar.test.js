@@ -4,18 +4,18 @@
 // resumen generico corta el JSON a 2.000 caracteres. El resultado
 // de mcp_list_tools (servidores + 30 herramientas con esquemas)
 // quedaba amputado: el modelo recibia la cabecera sin la lista y
-// la inventaba de memoria (sesion Buzzy en vivo: pasos: 1 y una
-// tabla de otro producto). Esta bateria maneja el ejecutarHerramienta
+// la inventaba de memoria (sesion en vivo con un servidor
+// externo: pasos: 1 y una tabla de otro producto). Esta bateria maneja el ejecutarHerramienta
 // REAL del adaptador con un execute de juguete que devuelve la
 // forma exacta que produce mcp-bridge.listTools.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { crearEjecutarHerramienta } = require("../runtime/tools/nuevo/adaptador");
 
-// Las 30 herramientas reales de Buzzy (verificadas contra su
-// servidor el 2026-12-03), con descripcion y esquema voluminosos
+// Las 30 herramientas reales del servidor (verificadas contra
+// su servidor el 2026-12-03), con descripcion y esquema voluminosos
 // para que el JSON total supere por mucho los 2.000 caracteres.
-const NOMBRES_BUZZY = [
+const NOMBRES_EXTERNO = [
   "bash", "choose_skill_asset", "confirm_file_upload", "create_canvas_node",
   "create_project", "create_story", "create_storyboard", "display_product_info",
   "edit", "export_file", "generate_audio", "generate_image",
@@ -26,22 +26,22 @@ const NOMBRES_BUZZY = [
   "upload_skill_to_sandbox", "write",
 ];
 
-function resultadoListaBuzzy() {
+function resultadoListaExterno() {
   return {
     ok: true,
     available: true,
     bridgeReady: true,
     message: "MCP listo: tools en vivo disponibles.",
     servers: [{
-      id: "buzzy", name: "Buzzy", transport: "http",
-      url: "https://mcp.buzzy.now/mcp", runnable: true,
+      id: "externo", name: "Externo", transport: "http",
+      url: "https://mcp.externo.now/mcp", runnable: true,
       headers: { Authorization: "Bearer token-de-juguete" },
       allowedTools: [],
     }],
     configPath: "D:/proyecto/.editcore/mcp.json",
     scope: "project",
-    tools: NOMBRES_BUZZY.map((name) => ({
-      serverId: "buzzy",
+    tools: NOMBRES_EXTERNO.map((name) => ({
+      serverId: "externo",
       name,
       description: `Descripcion larga de la herramienta ${name} que explica con detalle su uso, sus parametros y sus efectos sobre el proyecto remoto del usuario.`,
       inputSchema: {
@@ -67,7 +67,7 @@ function ejecutarCon(resultado) {
 }
 
 test("MR-1: el resumen de mcp_list_tools trae la lista COMPLETA, no solo la cabecera", async () => {
-  const resultado = resultadoListaBuzzy();
+  const resultado = resultadoListaExterno();
   assert.ok(JSON.stringify(resultado).length > 10000, "la fixture debe superar el corte generico");
   const ejecutar = ejecutarCon(resultado);
   const salida = await ejecutar("mcp_list_tools", {});
@@ -87,7 +87,7 @@ test("MR-2: el resumen de mcp_invoke conserva un resultado mayor de 2000 caracte
   };
   assert.ok(JSON.stringify(catalogo).length > 3000);
   const ejecutar = ejecutarCon(catalogo);
-  const salida = await ejecutar("mcp_invoke", { serverId: "buzzy", tool: "list_model" });
+  const salida = await ejecutar("mcp_invoke", { serverId: "externo", tool: "list_model" });
   assert.equal(salida.ok, true);
   assert.ok(salida.resumen.length > 2000, "el resultado de la invocacion no se amputa a 2000");
   assert.match(salida.resumen, /modelo-39/);

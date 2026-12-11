@@ -2,9 +2,9 @@
 
 /**
  * Biblioteca de videos de EditCoreAI — nivel APP, no de proyecto.
- * [ESTUDIO DE VIDEO, ETAPA 1 — 2026-12-01] Todo video generado
- * (por el agente con generate_video o mañana por el Estudio) se
- * registra aquí: una carpeta única con su índice y una galería
+ * [BIBLIOTECA DE VIDEOS, 2026-12-01] Todo video generado
+ * por el agente con generate_video se registra aquí: una
+ * carpeta única con su índice y una galería
  * HTML reproducible en el área del navegador de la app. La
  * biblioteca no depende de que haya un proyecto abierto; copiar
  * un clip a un proyecto es un paso posterior y deliberado.

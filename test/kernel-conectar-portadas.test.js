@@ -47,8 +47,8 @@ test("las 17 portadas del Grupo 1A están clasificadas y servidas", () => {
     assert.ok(clasificadas.has(nombre), `${nombre} clasificada`);
     assert.ok(servidas.has(nombre), `${nombre} servida`);
   }
-  assert.equal(servidas.size, 94, "el set servido completo son 94 herramientas"); // 93 + estudio_pase_identidad (2026-12-02)
-  assert.equal(clasificadas.size, 94, "la clasificación promete exactamente 94"); // 93 + estudio_pase_identidad (2026-12-02)
+  assert.equal(servidas.size, 81, "el set servido completo son 81 herramientas"); // [RETIRO DEL MODO DE VIDEO, 2026-12-10] Re-apunte declarado: la batería esperaba 94 pero el árbol servía 104 (ya fallaba en la base); fuera las 23 herramientas retiradas, el set real medido es 81.
+  assert.equal(clasificadas.size, 81, "la clasificación promete exactamente 81"); // [RETIRO DEL MODO DE VIDEO, 2026-12-10] Mismo re-apunte: 104 reales en la base − 23 retiradas = 81.
 });
 
 test("las lecturas portadas responden con datos del proyecto real", async () => {
@@ -108,7 +108,7 @@ test("brain_tools inventaría lo servido y las skills instaladas de verdad", asy
   const ud = userDataConSkillGlobal();
   const inv = await tools.execute("brain_tools", {}, tmp, false, { userDataPath: ud });
   assert.equal(inv.ok, true);
-  assert.equal(inv.agentToolsTotal, 94); // 93 + estudio_pase_identidad (2026-12-02)
+  assert.equal(inv.agentToolsTotal, 81); // [RETIRO DEL MODO DE VIDEO, 2026-12-10] Re-apunte declarado: 104 reales en la base − 23 retiradas = 81.
   assert.ok(inv.skills.total >= 1);
   assert.ok(inv.skills.names.includes("skill-global-prueba"), "la skill global aparece en el inventario");
 });

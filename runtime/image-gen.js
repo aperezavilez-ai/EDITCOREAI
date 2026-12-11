@@ -501,71 +501,13 @@ function readSeadanceConfig(projectRoot) {
   }
 }
 
-// [COMPUERTA DE COMPOSICION — 2026-12-02] En el estudio, un video
-// NACE de un fotograma de escena aprobado, JAMAS de un retrato de la
-// biblia ni de una placa de locacion: animar el retrato directo fue
-// el error que produjo un «video» de estudio fotografico en vez de
-// la escena del guion. La regla vive en el codigo, no solo en las
-// instrucciones del director: si la imagen pedida ES un activo de la
-// biblia (retrato/hoja de un personaje o referencia de una
-// locacion, segun el estado del estudio), la generacion se niega.
 function rutaAbsolutaEnProyecto(projectRoot, rutaCruda) {
   const limpia = String(rutaCruda || "").trim().replace(/\//g, path.sep);
   if (!limpia) return "";
   return path.normalize(path.isAbsolute(limpia) ? limpia : path.join(String(projectRoot || ""), limpia));
 }
 
-function imagenEsActivoDeBiblia(projectRoot, rutaCruda) {
-  try {
-    const objetivo = rutaAbsolutaEnProyecto(projectRoot, rutaCruda).toLowerCase();
-    if (!objetivo) return "";
-    const estadoFile = path.join(String(projectRoot || ""), ".editcore", "estudio.json");
-    if (!fs.existsSync(estadoFile)) return "";
-    const estado = JSON.parse(fs.readFileSync(estadoFile, "utf8"));
-    const activos = [];
-    for (const p of Array.isArray(estado?.biblia) ? estado.biblia : []) {
-      if (p?.retrato) activos.push([`el retrato de ${p.nombre || "un personaje"}`, p.retrato]);
-      if (p?.hoja) activos.push([`la hoja de ${p.nombre || "un personaje"}`, p.hoja]);
-    }
-    for (const l of Array.isArray(estado?.locaciones) ? estado.locaciones : []) {
-      if (l?.referencia) activos.push([`la placa de la locacion ${l.nombre || ""}`.trim(), l.referencia]);
-    }
-    for (const [que, ruta] of activos) {
-      if (rutaAbsolutaEnProyecto(projectRoot, ruta).toLowerCase() === objetivo) return que;
-    }
-  } catch { /* sin estado legible no hay compuerta */ }
-  return "";
-}
 
-// [PIPELINE DE CINE — FASE 1, 2026-12-02] En un proyecto con
-// storyboard, el video de un clip nace SOLO del fotograma anotado
-// de ese clip en el estado, y el lote exige el storyboard
-// aprobado: sin aprobar, unicamente el clip de muestra (el
-// primero, y solo mientras ningun clip tenga video todavia).
-// Sin storyboard no hay pipeline que aplicar (las categorias
-// rapidas, como video desde una foto, quedan libres).
-function infoFotogramaDeClip(projectRoot, rutaCruda) {
-  const salida = { hayStoryboard: false, esFotograma: false, indice: -1, aprobado: false, algunVideo: false };
-  try {
-    const estadoFile = path.join(String(projectRoot || ""), ".editcore", "estudio.json");
-    if (!fs.existsSync(estadoFile)) return salida;
-    const estado = JSON.parse(fs.readFileSync(estadoFile, "utf8"));
-    const clips = Array.isArray(estado?.storyboard?.clips) ? estado.storyboard.clips : [];
-    if (!clips.length) return salida;
-    salida.hayStoryboard = true;
-    salida.aprobado = Boolean(estado.storyboard.aprobado);
-    salida.algunVideo = clips.some((c) => String(c?.video || "").trim());
-    const objetivo = rutaAbsolutaEnProyecto(projectRoot, rutaCruda).toLowerCase();
-    if (!objetivo) return salida;
-    clips.forEach((c, i) => {
-      if (String(c?.fotograma || "").trim() && rutaAbsolutaEnProyecto(projectRoot, c.fotograma).toLowerCase() === objetivo) {
-        salida.esFotograma = true;
-        salida.indice = i;
-      }
-    });
-  } catch { /* sin estado legible no hay compuerta */ }
-  return salida;
-}
 
 async function pollMeaiTask(baseUrl, apiKey, taskId, { timeoutMs = 600_000, intervalMs = 5_000 } = {}) {
   const started = Date.now();
@@ -934,9 +876,8 @@ async function generateViaFal({ baseUrl, apiKey, model, input }) {
 
 // [IMAGEN VIA FAL, 2026-12-01] La misma cuenta y llave de
 // fal.ai que ya paga el video genera tambien las imagenes
-// (retratos de la biblia, placas de locacion y fotogramas
-// del storyboard de CineditCore) por la API de cola de fal
-// con un modelo FLUX. Sin llave: se declara, no se toca red.
+// por la API de cola de fal con un modelo FLUX. Sin llave:
+// se declara, no se toca red.
 async function generateViaFalImage({ baseUrl, apiKey, model, input }) {
   if (!apiKey) {
     return {
@@ -947,8 +888,8 @@ async function generateViaFalImage({ baseUrl, apiKey, model, input }) {
   const base = String(baseUrl || process.env.EDITCORE_FAL_BASE_URL || FAL_DEFAULT_BASE).replace(/\/$/, "");
   // [ESCENA DE TEXTO] Este generador hace UNA cosa: la
   // escena desde el prompt, sin referencias (retratos y
-  // locaciones de la biblia). Cuando el clip tiene
-  // personajes de la biblia, la escena nace compuesta en
+  // locaciones del proyecto). Cuando la escena tiene
+  // personajes con referencias, nace compuesta en
   // generateViaFalKontext con sus fotos como referencias.
   // PuLID y el face-swap quedaron fuera: el mecanismo de
   // las plataformas es la composicion multi-referencia.
@@ -999,11 +940,11 @@ async function generateViaFalImage({ baseUrl, apiKey, model, input }) {
 }
 
 // [COMPOSICION MULTI-REFERENCIA — KONTEXT] El mecanismo
-// que usan las plataformas de cine con IA (Buzzy,
-// Seedance): la escena se genera CON las fotos de los
-// personajes y la locacion como referencias visuales en
-// la MISMA llamada — el modelo compone la escena con las
-// identidades puestas, no se pega ninguna cara despues.
+// que usan las plataformas de video con IA: la escena se
+// genera CON las fotos de los personajes y la locacion
+// como referencias visuales en la MISMA llamada — el
+// modelo compone la escena con las identidades puestas,
+// no se pega ninguna cara despues.
 // Contrato verificado en la documentacion oficial de fal
 // (fal-ai/flux-pro/kontext/max/multi): prompt e
 // image_urls son requeridos, las imagenes aceptan data
@@ -1052,8 +993,8 @@ async function generateViaFalKontext({ baseUrl, apiKey, prompt, referencias, asp
 // vigente de fal para consistencia de sujeto es
 // google/nano-banana-2.1 (Gemini): su funcion de portada es
 // poner a LA MISMA persona de un retrato en cualquier escena.
-// El pase toma el fotograma compuesto + el retrato de la
-// biblia y devuelve el fotograma con la identidad impuesta,
+// El pase toma el fotograma compuesto + el retrato del
+// proyecto y devuelve el fotograma con la identidad impuesta,
 // sin tocar el resto de la escena. No es un injerto de cara
 // ni PuLID (ambos juzgados fuera en su dia): es el modelo de
 // edicion por consistencia que fal documenta hoy.
@@ -1134,9 +1075,9 @@ async function aplicarPaseIdentidad(projectRoot, { prompt, rutas, filename } = {
 // etiquetas de COMPOSICION: Flux Kontext produjo con
 // varias referencias retratos posados y un collage (juicio
 // en vivo de Luis sobre la escena 1), mientras el unico
-// fotograma aprobado de la produccion («SI ES EL») salio
-// de esta familia de modelos — la misma que Buzzy usa
-// para componer. Entra como motor elegible de componer;
+// fotograma aprobado de una produccion («SI ES EL»)
+// salio de esta familia de modelos. Entra como motor
+// elegible de componer;
 // el default no cambia hasta que la muestra se juzgue.
 async function componerViaNanoBanana(projectRoot, { prompt, rutas, filename } = {}) {
   const { config } = readAssetGenConfig(projectRoot, "image") || {};
@@ -1229,13 +1170,12 @@ async function persistAsset(projectRoot, input, { extension, b64, remoteUrl, pro
   };
 }
 
-// [REFERENCIAS POR RUTA, 2026-12-02] El panel convierte las
-// rutas de la biblia a data URIs en su IPC; el agente no
-// tiene esa mano: pasa las RUTAS (referenciasRutas en
-// imagen, imagenRuta en video) y el motor las lee con la
-// misma guarda que el panel: dentro del proyecto, y una
-// foto ilegible detiene la generacion nombrando el
-// archivo. Una composicion a medias no se entrega.
+// [REFERENCIAS POR RUTA, 2026-12-02] El agente pasa las
+// RUTAS (referenciasRutas en imagen, imagenRuta en video)
+// y el motor las lee y las convierte a data URIs con su
+// guarda: dentro del proyecto, y una foto ilegible
+// detiene la generacion nombrando el archivo. Una
+// composicion a medias no se entrega.
 function dataUriDeArchivoProyecto(projectRoot, rutaCruda) {
   const raiz = path.resolve(String(projectRoot || "."));
   // [RUTA RELATIVA AL PROYECTO — 2026-12-02] El estado guarda
@@ -1449,63 +1389,6 @@ async function generateVideo(projectRoot, input = {}) {
   const baseUrl = String(config.baseUrl || config.url || (provider === "replicate" ? "https://api.replicate.com/v1" : provider === "meai" ? MEAI_DEFAULT_BASE : provider === "seadance" ? SEADANCE_DEFAULT_BASE : "")).replace(/\/$/, "");
   const apiKey = String(config.apiKey || config.token || "").trim();
   const model = String(input.model || config.videoModel || config.model || DEFAULT_VIDEO_MODEL[provider] || DEFAULT_VIDEO_MODEL.replicate);
-  // [COMPUERTA DE COMPOSICION] Ningun motor anima un activo de la
-  // biblia: el video nace del fotograma de escena aprobado.
-  if (String(input.imagenRuta || "").trim()) {
-    const activo = imagenEsActivoDeBiblia(projectRoot, input.imagenRuta);
-    if (activo) {
-      return {
-        available: true,
-        ok: false,
-        bloqueado: "composicion",
-        message: `Compuerta de composicion: esa imagen es ${activo} de la biblia, no un fotograma de escena. Un video del estudio NUNCA nace de un retrato ni de una placa: primero compon el fotograma de la escena con generate_image usando las referencias (el personaje DENTRO de la locacion), dejalo aprobado y genera el video desde ese fotograma.`,
-        configFile: file,
-        provider,
-        model,
-      };
-    }
-    // [PIPELINE DE CINE] Con storyboard, el video nace del
-    // fotograma anotado de su clip; sin storyboard aprobado solo
-    // pasa el clip de muestra.
-    const infoClip = infoFotogramaDeClip(projectRoot, input.imagenRuta);
-    if (infoClip.hayStoryboard && !infoClip.esFotograma) {
-      return {
-        available: true,
-        ok: false,
-        bloqueado: "pipeline",
-        message: "Compuerta del pipeline: en un proyecto de cine con storyboard, el video de un clip nace SOLO de su fotograma anotado en el estado (estudio_anotar). Esa imagen no es el fotograma de ningun clip: compon el fotograma de la escena, anotalo en su clip y genera el video desde ahi.",
-        configFile: file,
-        provider,
-        model,
-      };
-    }
-    if (infoClip.hayStoryboard && !infoClip.aprobado && !(infoClip.indice === 0 && !infoClip.algunVideo)) {
-      return {
-        available: true,
-        ok: false,
-        bloqueado: "pipeline",
-        message: "Compuerta del pipeline: el storyboard NO esta aprobado y solo el clip de muestra (el primero, mientras ningun clip tenga video) puede generar video. Aprueba el storyboard con estudio_aprobar_storyboard tras el juicio del usuario, o genera unicamente la muestra.",
-        configFile: file,
-        provider,
-        model,
-      };
-    }
-  } else {
-    // Sin imagen de partida en un proyecto con storyboard: el
-    // video de cine nace del fotograma, nunca de texto suelto.
-    const infoClip = infoFotogramaDeClip(projectRoot, "");
-    if (infoClip.hayStoryboard) {
-      return {
-        available: true,
-        ok: false,
-        bloqueado: "pipeline",
-        message: "Compuerta del pipeline: en un proyecto de cine con storyboard el video nace del fotograma anotado de cada clip (imagen a video), no de texto suelto. Compon y anota el fotograma de la escena y genera el video desde el.",
-        configFile: file,
-        provider,
-        model,
-      };
-    }
-  }
   if (!baseUrl && provider !== "replicate" && provider !== "byteplus" && provider !== "fal") {
     return { available: false, ok: false, message: "video-gen/image-gen sin baseUrl." };
   }
@@ -1568,7 +1451,7 @@ async function generateVideo(projectRoot, input = {}) {
           model,
           kind: "video",
         });
-    // [ESTUDIO DE VIDEO, ETAPA 1 — 2026-12-01] Todo video que
+    // [BIBLIOTECA DE VIDEOS, 2026-12-01] Todo video que
     // aterriza en un proyecto se registra TAMBIÉN en la Biblioteca
     // de videos de la app (carpeta única + galería reproducible en
     // el navegador). Es best-effort: si la biblioteca falla, la
@@ -1605,7 +1488,7 @@ function registerMultimodalAssetTools(dispatcher, { rootPath, canWrite = false }
     name: "generate_image",
     write: true,
     timeoutMs: 180_000,
-    description: "Genera una imagen (OpenAI-compatible, Replicate/Flux o Jaaz) y la guarda en public/assets/ del workspace activo. Con referenciasRutas (fotos que ya viven en el proyecto: retratos, hojas de personaje, placas de locacion) compone la escena CON esas referencias via Kontext multi: asi nacen los fotogramas con la identidad de la biblia. Una referencia fuera del proyecto o ilegible detiene la generacion nombrando el archivo.",
+    description: "Genera una imagen (OpenAI-compatible, Replicate/Flux o Jaaz) y la guarda en public/assets/ del workspace activo. Con referenciasRutas (fotos que ya viven en el proyecto: retratos, hojas de personaje, placas de locacion) compone la escena CON esas referencias via Kontext multi: asi nacen los fotogramas con la identidad de las referencias. Una referencia fuera del proyecto o ilegible detiene la generacion nombrando el archivo.",
     schema: {
       type: "object",
       properties: {
@@ -1625,7 +1508,7 @@ function registerMultimodalAssetTools(dispatcher, { rootPath, canWrite = false }
     name: "generate_video",
     write: true,
     timeoutMs: 240_000,
-    description: "Genera un video corto y lo guarda en public/assets/ del workspace activo. Motor por defecto: Wan 2.5 vía fal.ai (provider fal, ~0.10 USD/s a 720p, audio nativo). Motor de CINE: Seedance vía ME AI — llama con model \"sd-2-c2\" y cobra del token SEEDANCE guardado en .editcore/video-meai.json del proyecto (más caro, calidad cinematográfica). Motor OFICIAL: Seedance 2.5 vía seadance.io — llama con provider \"seadance\" (o deja que el proyecto lo elija si trae .editcore/video-seedance.json con su clave) y cobra en CREDITOS de la cuenta SeaDance (480p 30/s, 720p 70/s, 1080p 160/s): declara el costo en creditos antes de generar. Con imagenRuta (una imagen que ya vive en el proyecto, p. ej. el fotograma de un clip) el video NACE de esa imagen (imagen-a-video): la imagen manda en el encuadre y el prompt dirige el movimiento. COMPUERTA: si imagenRuta es un retrato/hoja de la biblia o una placa de locación, la generación se niega — el video nace del fotograma de escena compuesto y aprobado, nunca del retrato.",
+    description: "Genera un video corto y lo guarda en public/assets/ del workspace activo. Motor por defecto: Wan 2.5 vía fal.ai (provider fal, ~0.10 USD/s a 720p, audio nativo). Motor alternativo: Seedance vía ME AI — llama con model \"sd-2-c2\" y cobra del token SEEDANCE guardado en .editcore/video-meai.json del proyecto (más caro, calidad cinematográfica). Motor OFICIAL: Seedance 2.5 vía seadance.io — llama con provider \"seadance\" (o deja que el proyecto lo elija si trae .editcore/video-seedance.json con su clave) y cobra en CREDITOS de la cuenta SeaDance (480p 30/s, 720p 70/s, 1080p 160/s): declara el costo en creditos antes de generar. Con imagenRuta (una imagen que ya vive en el proyecto) el video NACE de esa imagen (imagen-a-video): la imagen manda en el encuadre y el prompt dirige el movimiento.",
     schema: {
       type: "object",
       properties: {

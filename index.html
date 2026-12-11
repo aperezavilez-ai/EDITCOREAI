@@ -734,15 +734,6 @@
               <small>Conversación libre, sin carpeta</small>
             </span>
           </button>
-          <button id="welcomeStudioBtn" type="button" class="welcome-action-card">
-            <span class="welcome-action-icon" aria-hidden="true">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><rect x="3" y="5" width="18" height="14" rx="2.5" stroke="currentColor" stroke-width="1.6"/><path d="M10 9.2v5.6l4.8-2.8L10 9.2Z" fill="currentColor"/></svg>
-            </span>
-            <span class="welcome-action-text">
-              <strong>CineditCore</strong>
-              <small>Estudio de producción con IA: guion, personajes, storyboard</small>
-            </span>
-          </button>
         </div>
         <div class="welcome-recents">
           <div class="welcome-recents-head">
@@ -754,63 +745,6 @@
       </div>
     </section>
 
-    <!-- [PANEL DE VIDEO — FASE A] Estudio de Video: la produccion
-         vive en esta superficie paso a paso, no en el chat. El
-         estado se guarda en el proyecto (.editcore/estudio.json);
-         el agente crea los productos y el usuario los revisa,
-         edita y aprueba aqui. -->
-    <section id="estudioPanel" class="estudio-panel" hidden aria-hidden="true">
-      <div class="estudio-inner estudio-split">
-        <aside id="estudioChatSlot" class="estudio-chat-slot" aria-label="Conversación con el director"></aside>
-        <div class="estudio-canvas-col">
-          <div class="estudio-canvas-top">
-            <div class="estudio-canvas-grupo">
-              <select id="estudioCambiarProyecto" class="estudio-ghost estudio-select-min" aria-label="Proyecto de cine"></select>
-              <button id="estudioNuevoProyectoBtn" type="button" class="estudio-ghost">+ Nuevo</button>
-            </div>
-            <div class="estudio-canvas-grupo">
-              <button id="estudioReiniciarBtn" type="button" class="estudio-ghost estudio-ghost-peligro">Limpiar todo</button>
-              <button id="estudioCerrarBtn" type="button" class="estudio-ghost estudio-ghost-primary">Volver</button>
-            </div>
-          </div>
-          <div id="estudioNuevoForm" class="estudio-nuevo-flotante" hidden>
-            <input id="estudioNuevoNombre" class="estudio-input" placeholder="Nombre de la película o serie…" />
-            <button id="estudioNuevoCrearBtn" type="button" class="estudio-btn estudio-btn-primary">Crear y abrir aquí</button>
-          </div>
-          <div class="estudio-vista-toggle" role="group" aria-label="Vista del área de trabajo">
-            <button id="estudioVistaCanvasBtn" type="button" class="estudio-ghost estudio-vista-activa">Canvas</button>
-            <button id="estudioVistaTableroBtn" type="button" class="estudio-ghost">Tablero</button>
-            <span class="estudio-canvas-ayuda-txt">Arrastra los nodos para acomodarlos · Rueda del ratón: zoom · Arrastra el fondo para moverte</span>
-          </div>
-          <div id="estudioCanvasWrap" class="estudio-canvas-wrap">
-            <div id="estudioCanvasMundo" class="estudio-canvas-mundo">
-              <svg id="estudioCanvasHilos" class="estudio-canvas-hilos" aria-hidden="true"></svg>
-              <div id="estudioCanvasNodos" class="estudio-canvas-nodos"></div>
-            </div>
-            <div id="estudioCanvasVacio" class="estudio-canvas-vacio" hidden>El canvas está vacío todavía. Pide al director que cargue el guion y cree la biblia: personajes, locaciones y clips aparecerán aquí como nodos conectados.</div>
-            <div class="estudio-canvas-tools" role="group" aria-label="Herramientas de visualización del canvas">
-              <button id="estudioZoomMenosBtn" type="button" title="Alejar la vista">−</button>
-              <button id="estudioZoomMasBtn" type="button" title="Acercar la vista">+</button>
-              <button id="estudioEncajarBtn" type="button" title="Encajar todo el mapa en la ventana">Encajar</button>
-              <button id="estudioZoom100Btn" type="button" title="Vista al 100%">100%</button>
-            </div>
-          </div>
-          <div class="estudio-tablero" id="estudioTablero" hidden>
-            <div id="estudioTableroContenido" class="estudio-lienzo"></div>
-          </div>
-          <div class="estudio-pildoras">
-            <button id="estudioAccionPreparar" type="button" class="estudio-accion">Preparar todo el guion</button>
-            <button id="estudioAccionProducir" type="button" class="estudio-accion">Producir el alcance</button>
-            <button id="estudioAccionMontar" type="button" class="estudio-accion">Montar lo producido</button>
-            <span id="estudioPrepararEstado" class="estudio-note" role="status" aria-live="polite"></span>
-          </div>
-        </div>
-      </div>
-      <div id="estudioZoom" class="estudio-zoom" hidden>
-        <img id="estudioZoomImg" alt="Vista completa">
-        <div id="estudioZoomPie" class="estudio-zoom-pie"></div>
-      </div>
-    </section>
 
     <!-- Barra principal: logo + EditCore + acciones (titleBarOverlay = sin doble título OS) -->
     <header class="app-toolbar">

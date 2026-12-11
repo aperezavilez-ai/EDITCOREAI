@@ -244,7 +244,7 @@ async function invokeTool(projectRoot, input = {}, options = {}) {
   try {
     // Los argumentos de la herramienta remota llegan anidados en
     // "arguments" cuando el modelo respeta el esquema, pero en
-    // vivo (Buzzy upload_file, 2026-12-03) el servidor respondio
+    // vivo (un upload_file de un servidor MCP, 2026-12-03) el servidor respondio
     // "filename and content_length are required" aunque el modelo
     // los habia enviado: venian SUELTOS junto a serverId/tool (o
     // como cadena JSON) y aqui se descartaban en silencio, asi que

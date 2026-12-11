@@ -525,7 +525,7 @@ function crearEjecutarHerramienta({ execute, root, helpers, onActividad = null, 
     // devolvia el primer resumen e ignoraba startLine/endLine, asi
     // que paginar un archivo era imposible en la ruta viva (el
     // agente veia siempre los mismos ~2000 caracteres y concluia
-    // que el archivo estaba cortado — sesion VIOLETA, 2026-12-01).
+    // que el archivo estaba cortado — sesion del 2026-12-01).
     // La llave ahora incluye el rango pedido.
     const claveCacheLectura = normPath
       ? `${normPath}#${Math.max(1, Math.floor(Number(args?.startLine) || 1))}-${Math.max(0, Math.floor(Number(args?.endLine) || 0))}`
@@ -627,7 +627,7 @@ function crearEjecutarHerramienta({ execute, root, helpers, onActividad = null, 
     // (servidores + herramientas con descripciones y esquemas).
     // El resumen generico de abajo lo JSON-ifica y lo corta a
     // 2.000 caracteres: la lista de herramientas queda FUERA del
-    // corte y el modelo recibe solo la cabecera — sesion Buzzy
+    // corte y el modelo recibe solo la cabecera — sesion
     // 2026-12-03: la herramienta corrio (pasos: 1 en el registro)
     // y el modelo, sin la lista a la vista, la invento de memoria
     // (describio otro producto). Aqui el modelo recibe un texto
@@ -727,7 +727,7 @@ function crearEjecutarHerramienta({ execute, root, helpers, onActividad = null, 
     // la nota de parcialidad ni el total de lineas que la propia
     // herramienta declara. El modelo no podia saber que el archivo
     // continuaba ni como seguir, y concluia que el archivo estaba
-    // truncado (sesion VIOLETA: guion de 587 lineas «cortado» en la
+    // truncado (sesion del 2026-12-01: guion de 587 lineas «cortado» en la
     // Toma 3). Aqui el contenido viaja con su encabezado de rango y
     // su nota, con un tope coherente con el de la herramienta
     // (4000 de contenido + encabezado y nota).
@@ -949,33 +949,13 @@ async function manejarChatNuevo(input, deps = {}) {
       "search_brain", "list_skills", "read_skill",
       "delete_file", "build_project", "create_project", "publish_project",
     ]);
-    // [ESTUDIO CINEDITCORE — 2026-12-02] Las herramientas del
-    // estudio viajan en el nucleo SOLO cuando el proyecto abierto
-    // es de cine (su marcador .editcore/cine.json): el director las
-    // necesita todas para dirigir la produccion (orden de Luis:
-    // EditCoreAI con TODAS las herramientas que necesite), y un
-    // proyecto que no es de cine no paga su costo en la dieta del
-    // modelo propio. Sin esto, la poda dejaba al director sin
-    // estudio_anotar y el fotograma nunca llegaba a su tarjeta.
-    try {
-      const raizCine = String(input.projectRoot || "");
-      if (raizCine && fs.existsSync(path.join(raizCine, ".editcore", "cine.json"))) {
-        for (const n of [
-          "estudio_estado", "estudio_contenido", "estudio_leer_guion",
-          "estudio_cargar_guion", "estudio_guardar_biblia", "estudio_guardar_ajustes",
-          "estudio_registrar_foto", "estudio_guardar_storyboard", "estudio_aprobar_storyboard",
-          "estudio_anotar", "estudio_montar", "estudio_verificar_activos", "estudio_reparar_referencias",
-          "estudio_componer_fotograma", "estudio_pase_identidad", "estudio_generar_planes", "estudio_desglosar_toma", "estudio_ajustar_clip", "estudio_cotizar", "estudio_autorizar", "estudio_ejecutar_escena", "estudio_generar_video_buzzy", "estudio_generar_video_local",
-        ]) CORE_NEXUS_TOOLS.add(n);
-      }
-    } catch { /* sin marcador legible, la dieta queda como estaba */ }
     // [MCP EN EL CHAT — 2026-12-03] Las herramientas MCP viajan en
     // el nucleo SOLO cuando el proyecto declara servidores MCP
     // (.editcore/mcp.json o mcp.json en la raiz): sin servidores no
     // hay nada que invocar y la dieta no paga su costo; con
-    // servidores (Buzzy en Violeta) el director debe poder listarlos
+    // servidores declarados, el agente debe poder listarlos
     // e invocarlos tambien con el modelo propio. Sin esta suma, la
-    // poda las dejaba invisibles igual que paso con las del estudio.
+    // poda las dejaba invisibles igual que ya paso una vez.
     try {
       const raizMcp = String(input.projectRoot || "");
       if (raizMcp && (fs.existsSync(path.join(raizMcp, ".editcore", "mcp.json")) || fs.existsSync(path.join(raizMcp, "mcp.json")))) {
@@ -985,8 +965,8 @@ async function manejarChatNuevo(input, deps = {}) {
       // [CHAT GENERAL, 2026-12-04] Sin proyecto (el chat
       // general) la config que manda es la GLOBAL de la
       // app: si declara servidores, las herramientas MCP
-      // viajan tambien ahi — Buzzy queda disponible en
-      // todo chat, no solo en el proyecto que lo registro.
+      // viajan tambien ahi — los servidores globales quedan
+      // disponibles en todo chat, no solo en el proyecto que los registro.
       if (!raizMcp && process.env.APPDATA) {
         const globalFile = path.join(process.env.APPDATA, "EditCoreAI", "mcp.json");
         if (fs.existsSync(globalFile)) {
@@ -999,7 +979,7 @@ async function manejarChatNuevo(input, deps = {}) {
       }
     } catch { /* sin config legible, la dieta queda como estaba */ }
     const lowerTxt = (textoCrudo + " " + String(input.message || "")).toLowerCase();
-    if (/mcp|buzzy/i.test(lowerTxt)) {
+    if (/mcp/i.test(lowerTxt)) {
       CORE_NEXUS_TOOLS.add("mcp_list_tools");
       CORE_NEXUS_TOOLS.add("mcp_invoke");
     }
@@ -1195,25 +1175,7 @@ async function manejarChatNuevo(input, deps = {}) {
   const esDietaLocal = esNexus && !usarMeaiVision;
   const bloqueSistema = esNexus ? (esDietaLocal ? SISTEMA_NEXUS_LOCAL : SISTEMA_NEXUS_V5) : SISTEMA_NUCLEO;
   const reglaVision = (perfil.imagenes && perfil.imagenes.length > 0) ? VISION_ACK_RULE : "";
-  // [GUARDA DE CINE — 2026-12-03] La confabulacion probada
-  // con el registro de turnos: el modelo negaba las
-  // herramientas del estudio anclado en hilos donde alguna
-  // vez no estuvieron, e «verificaba» de memoria un estado
-  // que no era el del proyecto. La guarda lo fija como
-  // hecho del turno, en ambos carriles: si el proyecto es
-  // de cine (marcador) y las estudio_* estan ofrecidas en
-  // este turno, el sistema lo declara y ordena leer el
-  // estado con la herramienta, nunca reconstruirlo.
-  let guardaCine = "";
-  try {
-    const raizGuarda = String(input.projectRoot || "");
-    if (raizGuarda
-      && herramientasCompletas.some((n) => typeof n === "string" && n.startsWith("estudio_"))
-      && fs.existsSync(path.join(raizGuarda, ".editcore", "cine.json"))) {
-      guardaCine = "[PROYECTO DE CINE — HECHOS DE ESTE TURNO] Este proyecto es una produccion de CineditCore y en ESTE turno SI tienes las herramientas del estudio (estudio_estado, estudio_contenido, estudio_componer_fotograma, estudio_pase_identidad y las demas estudio_*): estan en tu lista de herramientas de este turno aunque en turnos o hilos anteriores no estuvieran. Nunca afirmes que no las tienes sin mirar tu lista actual. El estado de la produccion se lee SOLO con estudio_estado o estudio_contenido en este turno: no lo reconstruyas desde el historial ni lo des por sabido; si no lo leiste en este turno, no lo conoces, y jamas presentes como verificado un estado que no salio de la herramienta.";
-    }
-  } catch { /* sin marcador legible, el turno va sin guarda */ }
-  const memoria = [bloqueSistema, guardaCine, esDietaLocal ? String(memoriaExtra || "").slice(0, 800) : memoriaExtra, reglaVision, esDietaLocal ? "" : String(input.skillsPrompt || "")]
+  const memoria = [bloqueSistema, esDietaLocal ? String(memoriaExtra || "").slice(0, 800) : memoriaExtra, reglaVision, esDietaLocal ? "" : String(input.skillsPrompt || "")]
     .map((s) => String(s || "").trim())
     .filter(Boolean)
     .join("\n\n");

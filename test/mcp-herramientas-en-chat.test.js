@@ -1,16 +1,17 @@
 "use strict";
 
 // [BATERIA MCP EN EL CHAT, 2026-12-03]
-// El defecto juzgado en vivo por Luis: al declarar Buzzy en el
-// .editcore/mcp.json de Violeta y pedir la lista, el director
-// respondio «No tengo una herramienta mcp_list_tools en mi
+// El defecto juzgado en vivo por Luis: al declarar un
+// servidor MCP externo en el .editcore/mcp.json del proyecto
+// y pedir la lista, el agente respondio «No tengo una
+// herramienta mcp_list_tools en mi
 // inventario». El puente MCP (runtime/mcp-bridge.js) y el registro
 // en el dispatcher de capacidades existian completos, pero el chat
 // no se alimenta de ese registro: el kernel envia
 // tools.getToolDefinitions() y ejecuta por tools.execute() — y ahi
 // las dos herramientas MCP no estaban ni en CAPABILITY_PORTED_TOOLS
 // ni en los cases ni en la clasificacion. El mismo mecanismo que
-// escondio las del estudio dos veces.
+// escondio herramientas del chat dos veces.
 // Esta bateria corre LA FORMA EXACTA DE PRODUCCION del chat:
 //  MC-1: getToolDefinitions incluye mcp_list_tools y mcp_invoke.
 //  MC-2: execute(mcp_list_tools) llega al puente con la config del
@@ -38,7 +39,7 @@ function proyectoConMcp() {
   fs.mkdirSync(path.join(root, ".editcore"), { recursive: true });
   fs.writeFileSync(path.join(root, ".editcore", "mcp.json"), JSON.stringify({
     enabled: true,
-    servers: [{ id: "buzzy", name: "Buzzy", transport: "http", url: "http://127.0.0.1:9/mcp", headers: {}, allowedTools: [] }],
+    servers: [{ id: "externo", name: "Externo", transport: "http", url: "http://127.0.0.1:9/mcp", headers: {}, allowedTools: [] }],
   }), "utf8");
   return root;
 }
@@ -62,7 +63,7 @@ test("MC-2: execute(mcp_list_tools) llega al puente con la config del proyecto",
     assert.equal(r.available, true, JSON.stringify(r).slice(0, 300));
     assert.equal(r.bridgeReady, true);
     assert.ok(Array.isArray(r.tools));
-    assert.ok((r.errors || []).some((e) => String(e).includes("buzzy")), `el puente no intento con buzzy: ${JSON.stringify(r.errors)}`);
+    assert.ok((r.errors || []).some((e) => String(e).includes("externo")), `el puente no intento con externo: ${JSON.stringify(r.errors)}`);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -71,11 +72,11 @@ test("MC-2: execute(mcp_list_tools) llega al puente con la config del proyecto",
 test("MC-3: mcp_invoke sin escritura se niega; con escritura llega al puente", async () => {
   const root = proyectoConMcp();
   try {
-    const negada = await tools.execute("mcp_invoke", { serverId: "buzzy", tool: "list_models", arguments: {} }, root, false, {});
+    const negada = await tools.execute("mcp_invoke", { serverId: "externo", tool: "list_models", arguments: {} }, root, false, {});
     assert.equal(negada.ok, false);
     assert.match(negada.error || "", /requiere modo escritura/);
 
-    const r = await tools.execute("mcp_invoke", { serverId: "buzzy", tool: "list_models", arguments: {} }, root, true, {});
+    const r = await tools.execute("mcp_invoke", { serverId: "externo", tool: "list_models", arguments: {} }, root, true, {});
     assert.equal(r.ok, false, "el servidor de juguete esta muerto: debe fallar en el puente");
     assert.doesNotMatch(JSON.stringify(r), /Herramienta desconocida|requiere modo escritura/);
   } finally {

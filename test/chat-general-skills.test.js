@@ -14,9 +14,9 @@ const eng = require("../runtime/skills-engine.js");
 
 test("SG-1: aplicarSkillFijada pone la fijada primera, sin duplicar", () => {
   const todas = eng.listAllSkills({ projectRoot: "", userDataPath: "" });
-  const base = eng.matchSkillsForPrompt("quiero un anuncio ugc para tiktok", todas);
-  const con = eng.aplicarSkillFijada(base, todas, "buzzy-video-translate");
-  assert.equal(con[0].name, "buzzy-video-translate");
+  const base = eng.matchSkillsForPrompt("quiero mejorar un prompt para generar una imagen", todas);
+  const con = eng.aplicarSkillFijada(base, todas, "prompt-master");
+  assert.equal(con[0].name, "prompt-master");
   assert.equal(new Set(con.map((s) => s.name)).size, con.length);
   const yaEstaba = eng.aplicarSkillFijada(base, todas, base[0].name);
   assert.equal(yaEstaba[0].name, base[0].name);
@@ -27,9 +27,9 @@ test("SG-1: aplicarSkillFijada pone la fijada primera, sin duplicar", () => {
 
 test("SG-2: la skill fijada llega al prompt ensamblado", () => {
   const todas = eng.listAllSkills({ projectRoot: "", userDataPath: "" });
-  const matched = eng.aplicarSkillFijada(eng.matchSkillsForPrompt("hola, buenos dias", todas), todas, "buzzy-ugc-ads");
+  const matched = eng.aplicarSkillFijada(eng.matchSkillsForPrompt("hola, buenos dias", todas), todas, "last30days");
   const prompt = eng.assembleSkillsSystemPrompt(matched);
-  assert.ok(prompt.includes("buzzy-ugc-ads"), "la fijada no llego al prompt");
+  assert.ok(prompt.includes("last30days"), "la fijada no llego al prompt");
 });
 
 test("SG-3: la superficie trae la puerta y el boton; el Editar muerto salio del chat", () => {
@@ -43,18 +43,18 @@ test("SG-3: la superficie trae la puerta y el boton; el Editar muerto salio del 
   assert.ok(!renderer.includes("visualEditBtnChat"), "el renderer aun escucha el boton muerto");
 });
 
-test("SG-5: sin proyecto, el puente MCP resuelve la config GLOBAL (Buzzy en todo chat)", () => {
+test("SG-5: sin proyecto, el puente MCP resuelve la config GLOBAL (servidor global en todo chat)", () => {
   const os = require("node:os");
   const bridge = require("../runtime/mcp-bridge.js");
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), "ec-sg5-"));
   fs.writeFileSync(path.join(userData, "mcp.json"), JSON.stringify({
     enabled: true,
-    servers: [{ id: "buzzy", name: "Buzzy", transport: "http", url: "https://mcp.buzzy.now/mcp", headers: { Authorization: "Bearer x" }, allowedTools: [] }],
+    servers: [{ id: "externo", name: "Externo", transport: "http", url: "https://mcp.example.com/mcp", headers: { Authorization: "Bearer x" }, allowedTools: [] }],
   }), "utf8");
   const res = bridge.listConfiguredServers("", { userDataPath: userData });
   assert.equal(res.scope, "global");
   assert.equal(res.available, true);
-  assert.ok(res.servers.some((s) => s.id === "buzzy" && s.runnable === true), "el servidor buzzy global no resolvio como invocable");
+  assert.ok(res.servers.some((s) => s.id === "externo" && s.runnable === true), "el servidor externo global no resolvio como invocable");
   // Y la compuerta Nexus conoce la rama global (misma forma
   // que MC-5 usa para la rama del proyecto).
   const fuente = leer("runtime/tools/nuevo/adaptador.js");

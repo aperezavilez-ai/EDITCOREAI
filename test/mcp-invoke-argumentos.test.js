@@ -1,6 +1,6 @@
 "use strict";
-// Bateria MCP-INVOKE-ARGUMENTOS (2026-12-03): en vivo, Buzzy
-// respondio "filename and content_length are required" a un
+// Bateria MCP-INVOKE-ARGUMENTOS (2026-12-03): en vivo, un
+// servidor MCP externo respondio "filename and content_length are required" a un
 // upload_file cuyos parametros el modelo SI habia enviado — el
 // puente solo leia input.arguments/input.args como objeto y
 // descartaba en silencio cualquier otra forma, asi que la
@@ -41,7 +41,7 @@ test.before(async () => {
   fs.mkdirSync(path.join(raizProyecto, ".editcore"), { recursive: true });
   fs.writeFileSync(path.join(raizProyecto, ".editcore", "mcp.json"), JSON.stringify({
     enabled: true,
-    servers: [{ id: "buzzy", name: "Buzzy", transport: "http", url: `http://127.0.0.1:${port}/mcp`, headers: {}, allowedTools: [] }],
+    servers: [{ id: "externo", name: "Externo", transport: "http", url: `http://127.0.0.1:${port}/mcp`, headers: {}, allowedTools: [] }],
   }), "utf8");
 });
 
@@ -49,7 +49,7 @@ test.after(() => { if (server) server.close(); });
 
 test("MI-1: arguments anidados llegan intactos a la herramienta remota", async () => {
   ultimoParams = null;
-  const r = await invokeTool(raizProyecto, { serverId: "buzzy", tool: "upload_file", arguments: { filename: "foto.png", content_length: 1433883 } });
+  const r = await invokeTool(raizProyecto, { serverId: "externo", tool: "upload_file", arguments: { filename: "foto.png", content_length: 1433883 } });
   assert.equal(r.ok, true);
   assert.equal(ultimoParams.name, "upload_file");
   assert.deepEqual(ultimoParams.arguments, { filename: "foto.png", content_length: 1433883 });
@@ -57,21 +57,21 @@ test("MI-1: arguments anidados llegan intactos a la herramienta remota", async (
 
 test("MI-2: la forma PLANA (el fallo en vivo) se rescata — los campos sueltos son los argumentos", async () => {
   ultimoParams = null;
-  const r = await invokeTool(raizProyecto, { serverId: "buzzy", tool: "upload_file", filename: "foto.png", content_length: 1433883 });
+  const r = await invokeTool(raizProyecto, { serverId: "externo", tool: "upload_file", filename: "foto.png", content_length: 1433883 });
   assert.equal(r.ok, true);
   assert.deepEqual(ultimoParams.arguments, { filename: "foto.png", content_length: 1433883 });
 });
 
 test("MI-3: arguments como cadena JSON se parsea y se reenvia como objeto", async () => {
   ultimoParams = null;
-  const r = await invokeTool(raizProyecto, { serverId: "buzzy", tool: "upload_file", arguments: "{\"filename\":\"foto.png\",\"content_length\":1433883}" });
+  const r = await invokeTool(raizProyecto, { serverId: "externo", tool: "upload_file", arguments: "{\"filename\":\"foto.png\",\"content_length\":1433883}" });
   assert.equal(r.ok, true);
   assert.deepEqual(ultimoParams.arguments, { filename: "foto.png", content_length: 1433883 });
 });
 
 test("MI-4: sin argumentos (list_model) la herramienta recibe {} y nada de direccion se filtra", async () => {
   ultimoParams = null;
-  const r = await invokeTool(raizProyecto, { serverId: "buzzy", tool: "list_model" });
+  const r = await invokeTool(raizProyecto, { serverId: "externo", tool: "list_model" });
   assert.equal(r.ok, true);
   assert.deepEqual(ultimoParams.arguments, {});
 });

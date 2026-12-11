@@ -5,7 +5,7 @@
 // lectura — llaveada solo por ruta — devolvia ese mismo resumen
 // ante cualquier relectura, ignorando startLine. Paginar era
 // imposible: el agente veia siempre el mismo pedazo inicial y
-// concluia que el archivo estaba truncado (sesion VIOLETA: guion
+// concluia que el archivo estaba truncado (sesion del 2026-12-01: guion
 // de 587 lineas «cortado» en la Toma 3; storyboard «leido» hasta
 // la biblia). La correccion: el contenido viaja con encabezado de
 // rango y nota (tope 4400), y la cache incluye el rango pedido.

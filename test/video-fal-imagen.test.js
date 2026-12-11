@@ -1,8 +1,7 @@
 // Bateria de IMAGEN VIA FAL (2026-12-01).
-// Los retratos de la biblia, las placas de locacion y los
-// fotogramas del storyboard de CineditCore se generan con la
-// misma llave de fal.ai del proyecto (video-gen.json) por la
-// API de cola de fal con un modelo FLUX, probado aqui contra
+// Las imagenes del proyecto se generan con la misma llave
+// de fal.ai del proyecto (video-gen.json) por la API de
+// cola de fal con un modelo FLUX, probado aqui contra
 // un servidor local que simula esa API:
 //  I-1: con llave, la imagen se genera por la cola de fal y
 //       el archivo queda guardado en el proyecto.
