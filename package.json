@@ -155,9 +155,9 @@
     },
     "appx": {
       "applicationId": "EditCoreAI",
-      "identityName": "PENDIENTE-PARTNER-CENTER",
-      "publisher": "CN=PENDIENTE-PARTNER-CENTER",
-      "publisherDisplayName": "PENDIENTE-PARTNER-CENTER",
+      "identityName": "luisperezavilez.EditcoreAI",
+      "publisher": "CN=32AA2399-3C0D-4BBE-B0FD-C5EC61959301",
+      "publisherDisplayName": "luis perez avilez",
       "displayName": "EditCoreAI",
       "backgroundColor": "#000000",
       "languages": [
