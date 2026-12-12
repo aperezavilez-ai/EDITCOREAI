@@ -146,6 +146,14 @@ contextBridge.exposeInMainWorld("editcoreSession", {
   },
 });
 
+contextBridge.exposeInMainWorld("editcoreOnboarding", {
+  estado: () => ipcRenderer.invoke("onboarding:estado"),
+  paso: (paso) => ipcRenderer.invoke("onboarding:paso", paso),
+  verificarTarea: () => ipcRenderer.invoke("onboarding:verificar-tarea"),
+  omitir: () => ipcRenderer.invoke("onboarding:omitir"),
+  completar: () => ipcRenderer.invoke("onboarding:completar"),
+});
+
 contextBridge.exposeInMainWorld("editcoreApp", {
   checkUpdates: () => ipcRenderer.invoke("app:check-updates"),
   openExternal: (url) => ipcRenderer.invoke("app:open-external", url),

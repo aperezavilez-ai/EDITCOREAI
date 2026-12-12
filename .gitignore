@@ -33,6 +33,9 @@ Thumbs.db
 .idea/
 # Local EditCore runtime
 .editcore/
+# Excepcion: la ficha del proyecto de ejemplo (Fase 2 paso 2) SI se versiona.
+!ejemplo/.editcore/
+!ejemplo/.editcore/roadmap.json
 graphify-out/
 scratch/
 phase4-results/

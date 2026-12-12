@@ -3600,6 +3600,296 @@
     };
   }
 
+  // ============================================================
+  // [FASE2-PASO2 v5.4.6] Guía de primer arranque, en mi voz.
+  // No es un asistente modal: es una tarjeta dentro de la
+  // conversación que avanza SOLO cuando el paso ocurre de
+  // verdad — la sesión existe, el ejemplo quedó abierto como
+  // proyecto activo, o el cambio se comprobó en el disco
+  // (main lo verifica). Omitirla la apaga para siempre; si se
+  // deja a medias, se reanuda en el paso que falta.
+  // ============================================================
+  let guiaActiva = false;
+  let guiaInfo = null;
+  let guiaCard = null;
+  let guiaTimers = [];
+
+  function guiaLimpiarTimers() {
+    guiaTimers.forEach((t) => { clearInterval(t); clearTimeout(t); });
+    guiaTimers = [];
+  }
+
+  function guiaProgramar(fn, ms, repetir = false) {
+    const t = repetir ? setInterval(fn, ms) : setTimeout(fn, ms);
+    guiaTimers.push(t);
+    return t;
+  }
+
+  function guiaQuitar() {
+    guiaLimpiarTimers();
+    guiaCard?.remove();
+    guiaCard = null;
+    guiaActiva = false;
+  }
+
+  async function guiaOmitir() {
+    try { await window.editcoreOnboarding?.omitir(); } catch { /* la tarjeta se va igual */ }
+    guiaQuitar();
+  }
+
+  function guiaMontar() {
+    const stage = $("chatHomeStage");
+    if (!stage) return null;
+    guiaQuitar();
+    guiaActiva = true;
+    const card = document.createElement("section");
+    card.className = "onboarding-guide";
+    card.setAttribute("aria-label", "Guía de primer arranque");
+    card.innerHTML = `
+      <div class="og-head">
+        <span class="og-dot" aria-hidden="true"></span>
+        <span class="og-title">Tu primer recorrido conmigo</span>
+        <button type="button" class="og-omit">Omitir la guía</button>
+      </div>
+      <p class="og-text"></p>
+      <div class="og-actions"></div>
+      <p class="og-note" hidden></p>`;
+    card.querySelector(".og-omit").addEventListener("click", () => void guiaOmitir());
+    const feed = $("chatHomeFeedHost");
+    if (feed) stage.insertBefore(card, feed); else stage.appendChild(card);
+    guiaCard = card;
+    return card;
+  }
+
+  function guiaPintar(texto, botones, nota = "") {
+    if (!guiaCard) return;
+    guiaCard.querySelector(".og-text").textContent = texto;
+    const acciones = guiaCard.querySelector(".og-actions");
+    acciones.replaceChildren();
+    for (const b of botones) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = b.primario ? "og-btn og-btn-primary" : "og-btn";
+      btn.textContent = b.texto;
+      if (b.id) btn.id = b.id;
+      btn.addEventListener("click", () => void b.accion(btn));
+      acciones.appendChild(btn);
+    }
+    const notaEl = guiaCard.querySelector(".og-note");
+    notaEl.hidden = !nota;
+    notaEl.textContent = nota || "";
+  }
+
+  function guiaNota(texto) {
+    if (!guiaCard) return;
+    const notaEl = guiaCard.querySelector(".og-note");
+    notaEl.hidden = !texto;
+    notaEl.textContent = texto || "";
+  }
+
+  function guiaNormalizarRuta(ruta) {
+    return String(ruta || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  }
+
+  function guiaEjemploActivo() {
+    const activa = window.state?.projects?.find?.((p) => p.id === window.state?.activeProjectId);
+    const raiz = activa?.projectRoot || window.state?.projectRoot || "";
+    return Boolean(guiaInfo?.ejemploRuta) && guiaNormalizarRuta(raiz) === guiaNormalizarRuta(guiaInfo.ejemploRuta);
+  }
+
+  async function guiaHaySesion() {
+    try {
+      const sesion = await window.editcoreAuth?.getSession?.();
+      return Boolean(sesion?.isAuthenticated);
+    } catch {
+      return false;
+    }
+  }
+
+  function guiaVigilarSesion(alDetectar) {
+    let intentos = 0;
+    const timer = guiaProgramar(async () => {
+      intentos += 1;
+      if (intentos > 48) { guiaLimpiarTimers(); return; }
+      if (await guiaHaySesion()) {
+        guiaLimpiarTimers();
+        await alDetectar();
+      }
+    }, 2500, true);
+    return timer;
+  }
+
+  async function guiaTrasSesion() {
+    try { await window.editcoreOnboarding?.paso("cuenta"); } catch { /* main re-verifica la sesión */ }
+    if (!guiaActiva) return;
+    if (guiaInfo?.pasos?.ejemplo || guiaEjemploActivo()) {
+      guiaPasoTarea();
+    } else {
+      guiaPasoEjemplo();
+    }
+  }
+
+  function guiaPasoCuenta() {
+    guiaLimpiarTimers();
+    guiaPintar(
+      "Hola, soy EditCore y acabo de llegar a tu equipo. Te dejé un proyecto de ejemplo en tu carpeta de proyectos y quiero mostrártelo funcionando: en unos dos minutos lo abrimos juntos, hago un cambio real sobre él y lo ves en la vista previa. Primero necesito que entres con tu cuenta de Google — la tuya, la que tú elijas — porque sin sesión no puedo llamar al modelo que me da voz.",
+      [
+        { texto: "Entrar con Google", primario: true, accion: () => { showAuthPortal(); guiaNota("Se abrió Google en tu navegador. Elige tu cuenta y vuelve aquí; en cuanto detecte tu sesión seguimos solos."); } },
+        { texto: "Ahora no, seguir sin cuenta", accion: () => guiaSinCuenta() },
+      ],
+    );
+    guiaVigilarSesion(guiaTrasSesion);
+  }
+
+  function guiaSinCuenta() {
+    guiaLimpiarTimers();
+    guiaPintar(
+      "Sin problema, seguimos sin cuenta. Te lo dejo dicho con claridad: sin tu sesión no puedo llamar al modelo, así que el cambio del recorrido espera a que entres. El ejemplo ya es tuyo y puedes abrirlo y explorarlo desde ahora; en cuanto detecte tu sesión, retomamos justo donde vamos.",
+      [
+        { texto: "Abrir el proyecto de ejemplo", primario: true, accion: (btn) => guiaAbrirEjemplo(btn, { sinCuenta: true }) },
+        { texto: "Entrar con Google", accion: () => { showAuthPortal(); guiaVigilarSesion(guiaTrasSesion); } },
+      ],
+    );
+    guiaVigilarSesion(async () => {
+      try { await window.editcoreOnboarding?.paso("cuenta"); } catch { /* main re-verifica */ }
+      if (guiaActiva) guiaPasoTarea();
+    });
+  }
+
+  async function guiaAbrirEjemplo(btn, { sinCuenta = false } = {}) {
+    if (btn) btn.disabled = true;
+    guiaNota("Abriendo el ejemplo como tu proyecto activo…");
+    try {
+      const res = await window.editcore?.openWorkspace?.(guiaInfo.ejemploRuta);
+      if (res && res.ok === false) throw new Error(res.error || "No se pudo abrir.");
+    } catch (error) {
+      guiaNota(`No pude abrir el ejemplo (${error?.message || error}). Inténtalo de nuevo.`);
+      if (btn) btn.disabled = false;
+      return;
+    }
+    let intentos = 0;
+    guiaProgramar(async function comprobar() {
+      intentos += 1;
+      if (guiaEjemploActivo()) {
+        try { await window.editcoreOnboarding?.paso("ejemplo"); } catch { /* se reintenta al reanudar */ }
+        if (!guiaActiva) return;
+        if (sinCuenta && !(await guiaHaySesion())) { guiaSinCuenta(); return; }
+        guiaPasoTarea();
+        return;
+      }
+      if (intentos < 14) { guiaProgramar(comprobar, 600); return; }
+      guiaNota("El ejemplo se abrió, pero todavía no figura como tu proyecto activo. Ábrelo desde la lista de proyectos y seguimos.");
+      if (btn) btn.disabled = false;
+    }, 600);
+  }
+
+  function guiaPasoEjemplo() {
+    guiaLimpiarTimers();
+    if (guiaEjemploActivo()) {
+      void (async () => {
+        try { await window.editcoreOnboarding?.paso("ejemplo"); } catch { /* se reintenta al reanudar */ }
+        if (guiaActiva) guiaPasoTarea();
+      })();
+      return;
+    }
+    guiaPintar(
+      "Ya tienes tu sesión. Ahora abro contigo el ejemplo: una página sencilla de una panadería ficticia, con su titular, sus colores y sus horarios. Es un proyecto de verdad, igual que los que crearás después, y todo lo que le pase se queda en tu carpeta.",
+      [
+        { texto: "Abrir el proyecto de ejemplo", primario: true, accion: (btn) => guiaAbrirEjemplo(btn) },
+      ],
+    );
+  }
+
+  function guiaPasoTarea() {
+    guiaLimpiarTimers();
+    void (async () => {
+      if (!(await guiaHaySesion())) {
+        guiaPintar(
+          "El ejemplo ya es tu proyecto activo. Falta el cambio del recorrido, y para hacerlo necesito tu sesión: sin ella no puedo llamar al modelo. Entra con tu cuenta y lo hacemos al momento.",
+          [
+            { texto: "Entrar con Google", primario: true, accion: () => { showAuthPortal(); guiaVigilarSesion(guiaTrasSesion); } },
+          ],
+        );
+        return;
+      }
+      const tarea = guiaInfo?.tarea || {};
+      guiaPintar(
+        `Perfecto, hagamos el primer cambio de verdad. Voy a pedirte en el chat — como cualquier orden que me darás después — que cambie el titular de la página por «${tarea.titularNuevo || "Horneamos sonrisas desde temprano"}» y el color principal por un verde nuevo. Cuando el cambio esté aplicado en el disco, lo compruebo y cerramos el recorrido.`,
+        [
+          { texto: "Hacer el cambio de ejemplo", primario: true, accion: (btn) => guiaHacerTarea(btn) },
+        ],
+      );
+    })();
+  }
+
+  async function guiaHacerTarea(btn) {
+    if (btn) btn.disabled = true;
+    guiaNota("Ya te lo pedí en el chat. Estoy comprobando el disco: en cuanto el titular y el color nuevos estén escritos, cerramos.");
+    try {
+      if (typeof window.sendChatPrompt === "function") {
+        window.sendChatPrompt(guiaInfo?.tarea?.prompt || "");
+      } else if (typeof window.triggerChatSend === "function") {
+        window.triggerChatSend(guiaInfo?.tarea?.prompt || "");
+      }
+    } catch { /* el aviso de abajo cubre el reintento */ }
+    let intentos = 0;
+    guiaProgramar(async function comprobar() {
+      intentos += 1;
+      let res = null;
+      try { res = await window.editcoreOnboarding?.verificarTarea(); } catch { /* se sigue intentando */ }
+      if (res?.aplicada) {
+        try { await window.editcoreOnboarding?.paso("tarea"); } catch { /* main verifica en disco */ }
+        if (guiaActiva) guiaCierre();
+        return;
+      }
+      if (intentos < 45) { guiaProgramar(comprobar, 4000); return; }
+      guiaNota("Todavía no veo el cambio aplicado en el disco. Puedes pedírmelo de nuevo con el botón, o escribirme el cambio en el chat; en cuanto esté en el disco, lo detecto y cerramos.");
+      if (btn) btn.disabled = false;
+    }, 4000);
+  }
+
+  function guiaCierre() {
+    guiaLimpiarTimers();
+    guiaPintar(
+      "Listo, recorrido completo: entraste con tu cuenta, abriste tu primer proyecto e hicimos juntos un cambio real que ya está guardado. El ejemplo es tuyo — modifícalo, rómpelo o bórralo cuando quieras; nada de mi funcionamiento depende de él. Cuando quieras, creamos tu primer proyecto de verdad desde el botón de nuevo chat o conectando tu carpeta.",
+      [
+        {
+          texto: "Ver la vista previa", primario: true, accion: async () => {
+            if (!guiaEjemploActivo() && guiaInfo?.ejemploRuta) {
+              try { await window.editcore?.openWorkspace?.(guiaInfo.ejemploRuta); } catch { /* la vista previa avisará si falta el proyecto */ }
+            }
+            setMode("ide");
+            guiaProgramar(() => { $("openPreviewBtn")?.click(); }, 400);
+          },
+        },
+        {
+          texto: "Terminar", accion: async () => {
+            try { await window.editcoreOnboarding?.completar(); } catch { /* la tarjeta se va igual */ }
+            guiaQuitar();
+          },
+        },
+      ],
+    );
+  }
+
+  async function initOnboardingGuide() {
+    if (guiaActiva || !window.editcoreOnboarding?.estado) return;
+    let info = null;
+    try { info = await window.editcoreOnboarding.estado(); } catch { return; }
+    if (!info || info.estado !== "en_curso") return;
+    guiaInfo = info;
+    try {
+      if (info.carpetaProyectos && !localStorage.getItem("editcore-project-parent")) {
+        localStorage.setItem("editcore-project-parent", info.carpetaProyectos);
+      }
+    } catch { /* el catálogo conserva su valor por defecto */ }
+    if (!guiaMontar()) return;
+    if (info.pasoActual === "ejemplo") { guiaPasoEjemplo(); return; }
+    if (info.pasoActual === "tarea") { guiaPasoTarea(); return; }
+    if (info.pasoActual === "cierre") { guiaCierre(); return; }
+    guiaPasoCuenta();
+  }
+
   function bootMode() {
     let preferred = "chat";
     try {
@@ -3615,9 +3905,10 @@
   }
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", () => { bind(); bootMode(); }, { once: true });
+    document.addEventListener("DOMContentLoaded", () => { bind(); bootMode(); void initOnboardingGuide(); }, { once: true });
   } else {
     bind();
     bootMode();
+    void initOnboardingGuide();
   }
 })();

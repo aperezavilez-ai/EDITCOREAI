@@ -3118,3 +3118,101 @@ body.is-preview-as-user::before {
 .app-toolbar .ec-preview-exit-btn {
   -webkit-app-region: no-drag;
 }
+
+/* [FASE2-PASO2 v5.4.6] Tarjeta de la guía de primer arranque:
+   vive dentro de la etapa del chat, en la voz del agente. */
+.onboarding-guide {
+  width: min(720px, 100%);
+  margin: 12px auto 4px;
+  padding: 16px 18px;
+  border: 1px solid var(--ch-line, #e2e8f0);
+  border-radius: 14px;
+  background: var(--ch-hover, #f8fafc);
+  color: var(--ch-text, #0f172a);
+  box-sizing: border-box;
+}
+
+.onboarding-guide .og-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.onboarding-guide .og-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #1d7a4f;
+  flex: none;
+}
+
+.onboarding-guide .og-title {
+  font-weight: 700;
+  font-size: 14px;
+  flex: 1;
+}
+
+.onboarding-guide .og-omit {
+  background: none;
+  border: none;
+  color: inherit;
+  opacity: 0.65;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.onboarding-guide .og-omit:hover {
+  opacity: 1;
+  text-decoration: underline;
+}
+
+.onboarding-guide .og-text {
+  margin: 0 0 12px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.onboarding-guide .og-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.onboarding-guide .og-btn {
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--ch-line, #e2e8f0);
+  background: var(--ch-bg, #ffffff);
+  color: var(--ch-text, #0f172a);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.onboarding-guide .og-btn:hover:not(:disabled) {
+  background: var(--ch-active, #e2e8f0);
+}
+
+.onboarding-guide .og-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.onboarding-guide .og-btn-primary {
+  background: #1d7a4f;
+  border-color: #1d7a4f;
+  color: #ffffff;
+}
+
+.onboarding-guide .og-btn-primary:hover:not(:disabled) {
+  background: #16653f;
+}
+
+.onboarding-guide .og-note {
+  margin: 10px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  opacity: 0.8;
+}

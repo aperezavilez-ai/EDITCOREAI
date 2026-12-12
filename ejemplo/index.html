@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Panadería La Espiga Dorada — Ejemplo de EditCoreAI</title>
+  <link rel="stylesheet" href="estilos.css" />
+</head>
+<body>
+  <header class="encabezado">
+    <p class="marca">Panadería La Espiga Dorada</p>
+    <h1 class="titular">El pan de cada día, recién hecho</h1>
+    <p class="bajada">Horno de barrio, recetas de familia y café de olla desde las seis de la mañana.</p>
+    <a class="boton" href="#productos">Ver productos</a>
+  </header>
+
+  <main>
+    <section id="productos" class="seccion">
+      <h2>Lo que sale del horno</h2>
+      <div class="tarjetas">
+        <article class="tarjeta">
+          <h3>Conchas y dulces</h3>
+          <p>Conchas de vainilla y chocolate, orejas, campechanas y el rol de canela de los domingos.</p>
+        </article>
+        <article class="tarjeta">
+          <h3>Pan salado</h3>
+          <p>Bolillo crujiente, telera para tortas y baguette de masa madre para la comida.</p>
+        </article>
+        <article class="tarjeta">
+          <h3>Pedidos especiales</h3>
+          <p>Pasteles de cumpleaños, pan para eventos y cajas surtidas para la oficina.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="seccion">
+      <h2>Horarios</h2>
+      <p>Lunes a sábado: 6:00 a 21:00 · Domingo: 7:00 a 14:00</p>
+      <button id="botonPedido" class="boton" type="button">Hacer un pedido de ejemplo</button>
+      <p id="mensajePedido" class="mensaje" aria-live="polite"></p>
+    </section>
+  </main>
+
+  <footer class="pie">
+    <p>Panadería La Espiga Dorada · Calle de Ejemplo 123, Colonia Centro</p>
+    <p>Negocio ficticio creado como proyecto de ejemplo de EditCoreAI. Ningún dato de esta página es real.</p>
+    <p>© <span id="anio"></span> La Espiga Dorada</p>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

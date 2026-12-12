@@ -5946,6 +5946,82 @@ ipcMain.handle("permissions:set", async (event, mode) => {
   return next;
 });
 
+// [FASE2-PASO2 v5.4.6] Primer arranque de un extraño: la guía
+// vive en runtime/first-run-onboarding.js. Al primer arranque
+// se copia el ejemplo a la carpeta de proyectos del usuario y
+// el escáner lo descubre como cualquier proyecto. Los pasos
+// avanzan solo con el hecho real: la sesión se verifica aquí
+// contra authManager y la tarea contra el disco.
+function onboardingEstadoSeguro() {
+  const guia = require("./runtime/first-run-onboarding");
+  const userDataDir = app.getPath("userData");
+  if (guia.esPrimerArranque(userDataDir)) {
+    guia.prepararPrimerArranque({
+      userDataDir,
+      origenEjemplo: path.join(app.getAppPath(), "ejemplo"),
+      documentsDir: app.getPath("documents"),
+    });
+    try {
+      const { EcosystemScanner } = require("./runtime/ecosystem-scanner");
+      const estado = guia.estadoGuia(userDataDir);
+      if (estado.carpetaProyectos) new EcosystemScanner().scan(estado.carpetaProyectos, { force: true });
+    } catch { /* el descubrimiento no puede tumbar el arranque */ }
+  }
+  return guia.estadoGuia(userDataDir);
+}
+
+ipcMain.handle("onboarding:estado", async () => {
+  try {
+    const guia = require("./runtime/first-run-onboarding");
+    const estado = onboardingEstadoSeguro();
+    return { ...estado, tarea: guia.TAREA };
+  } catch (error) {
+    return { primerArranque: false, estado: "omitido", pasos: {}, pasoActual: null, ejemploRuta: null, carpetaProyectos: null, error: error?.message || String(error) };
+  }
+});
+
+ipcMain.handle("onboarding:paso", async (_event, paso) => {
+  try {
+    const guia = require("./runtime/first-run-onboarding");
+    const userDataDir = app.getPath("userData");
+    if (paso === "cuenta") {
+      const sesion = await authManager.getCurrentSession({ refresh: false }).catch(() => null);
+      if (!guia.sesionVerificada(sesion)) return { ok: false, motivo: "sin_sesion_real", ...guia.estadoGuia(userDataDir) };
+    }
+    return guia.marcarPaso(userDataDir, String(paso || ""));
+  } catch (error) {
+    return { ok: false, motivo: error?.message || String(error) };
+  }
+});
+
+ipcMain.handle("onboarding:verificar-tarea", async () => {
+  try {
+    const guia = require("./runtime/first-run-onboarding");
+    const estado = guia.estadoGuia(app.getPath("userData"));
+    return guia.verificarTarea(estado.ejemploRuta);
+  } catch (error) {
+    return { titularNuevo: false, colorNuevo: false, aplicada: false, error: error?.message || String(error) };
+  }
+});
+
+ipcMain.handle("onboarding:omitir", async () => {
+  try {
+    const guia = require("./runtime/first-run-onboarding");
+    return guia.omitirGuia(app.getPath("userData"));
+  } catch (error) {
+    return { ok: false, motivo: error?.message || String(error) };
+  }
+});
+
+ipcMain.handle("onboarding:completar", async () => {
+  try {
+    const guia = require("./runtime/first-run-onboarding");
+    return guia.completarGuia(app.getPath("userData"));
+  } catch (error) {
+    return { ok: false, motivo: error?.message || String(error) };
+  }
+});
+
 ipcMain.handle("auth:get-session", async (_event, options = {}) => {
   try {
     return await authManager.getCurrentSession({ refresh: Boolean(options?.refresh) });

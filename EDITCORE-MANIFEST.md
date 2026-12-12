@@ -1,6 +1,6 @@
 # EDITCOREAI — MANIFESTO DE AUTOCONOCIMIENTO
 
-Versión producto: **5.4.5**. Este archivo es la fuente de verdad que el agente debe leer (vía system prompt) para saber qué es EDITCOREAI, qué puede hacer y qué no debe re-escanear.
+Versión producto: **5.4.6**. Este archivo es la fuente de verdad que el agente debe leer (vía system prompt) para saber qué es EDITCOREAI, qué puede hacer y qué no debe re-escanear.
 
 ## Qué es
 IDE de escritorio Electron con agente embebido: chat, preview web, explorador, publicar (GitHub/Vercel/Supabase) y alimentación AI vía **ME AI**.
@@ -71,6 +71,11 @@ Visión: paste/drop imágenes + auto-route multimodal. Clone: tool `clone_web_pa
 - **Canal de extraños por la Store**: Microsoft firma, aloja y actualiza el paquete MSIX; el canal NSIS + GitHub Releases queda para Luis.
 - **Config `appx`** en package.json con identidad como placeholder declarado (`PENDIENTE-PARTNER-CENTER`): los valores reales salen de Partner Center y se pegan en `store-config.json`. `npm run dist:store` se niega a construir mientras quede un placeholder.
 - **Activos de tienda** en `build-resources/appx/` (manifiesto: `STORE-ASSETS.md`); guía de publicación paso a paso: `STORE-PUBLISHING-GUIDE.md` (incluye capacidades declaradas con su porqué y qué pasa con los datos del usuario al desinstalar en cada canal).
+
+## Fase 2, paso 2 — Primer arranque de un extraño (v5.4.6)
+- **Guía de primer arranque en el chat** (`runtime/first-run-onboarding.js` + tarjeta en chat-home): quien instala desde la Store recibe un proyecto de ejemplo y un recorrido en la voz del agente. La marca vive en `userData/onboarding.json` (en_curso / completado / omitido); omitida o completada no vuelve a salir, y a medias se reanuda en el paso que falta.
+- **Ejemplo empaquetado** en `ejemplo/` (landing de una panadería ficticia, sin dependencias, con su `.editcore/roadmap.json`): al primer arranque se copia a `Documentos\EditCoreAI\Proyectos` del usuario y el escáner lo descubre como cualquier proyecto. Nunca se trabaja sobre la copia empaquetada.
+- **Los pasos avanzan solo con hechos**: la sesión se verifica en main contra `authManager`, el ejemplo debe quedar como proyecto activo, y la tarea del recorrido (titular nuevo + color principal nuevo) se comprueba en el disco de la copia antes de marcarse. Sin cuenta no hay callejón: la guía lo declara, el ejemplo queda creado y explorable, y el recorrido se reanuda al entrar.
 
 ## Release v4.6.0 — Convergencia Total
 - **Motor único consolidado**: Convergencia total de `agent:run` y `editcore:chat` sobre `ChatOrchestrator` del kernel; eliminación de despachadores duplicados y neutralización de adaptadores legados.

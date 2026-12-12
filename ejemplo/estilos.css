@@ -1,0 +1,97 @@
+:root {
+  --color-principal: #b5651d;
+  --color-fondo: #fff8f0;
+  --color-texto: #2d2016;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: Georgia, "Times New Roman", serif;
+  background: var(--color-fondo);
+  color: var(--color-texto);
+}
+
+.encabezado {
+  text-align: center;
+  padding: 4rem 1.5rem 3rem;
+  background: var(--color-principal);
+  color: #ffffff;
+}
+
+.marca {
+  text-transform: uppercase;
+  letter-spacing: 0.2em;
+  font-size: 0.85rem;
+  margin: 0 0 1rem;
+}
+
+.titular {
+  font-size: 2.6rem;
+  margin: 0 0 1rem;
+}
+
+.bajada {
+  font-size: 1.15rem;
+  margin: 0 auto 2rem;
+  max-width: 34rem;
+}
+
+.boton {
+  display: inline-block;
+  background: #ffffff;
+  color: var(--color-principal);
+  border: 2px solid var(--color-principal);
+  padding: 0.7rem 1.6rem;
+  border-radius: 999px;
+  font-size: 1rem;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.encabezado .boton {
+  border-color: #ffffff;
+}
+
+.seccion {
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: 2.5rem 1.5rem;
+  text-align: center;
+}
+
+.tarjetas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  justify-content: center;
+}
+
+.tarjeta {
+  background: #ffffff;
+  border: 1px solid #ead9c2;
+  border-radius: 12px;
+  padding: 1.5rem;
+  max-width: 17rem;
+  text-align: left;
+}
+
+.tarjeta h3 {
+  color: var(--color-principal);
+  margin-top: 0;
+}
+
+.mensaje {
+  min-height: 1.5rem;
+  font-style: italic;
+}
+
+.pie {
+  text-align: center;
+  padding: 2rem 1.5rem;
+  background: #f3e3cb;
+  font-size: 0.9rem;
+}
