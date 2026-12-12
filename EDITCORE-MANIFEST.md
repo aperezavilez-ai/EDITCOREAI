@@ -1,6 +1,6 @@
 # EDITCOREAI — MANIFESTO DE AUTOCONOCIMIENTO
 
-Versión producto: **5.4.4**. Este archivo es la fuente de verdad que el agente debe leer (vía system prompt) para saber qué es EDITCOREAI, qué puede hacer y qué no debe re-escanear.
+Versión producto: **5.4.5**. Este archivo es la fuente de verdad que el agente debe leer (vía system prompt) para saber qué es EDITCOREAI, qué puede hacer y qué no debe re-escanear.
 
 ## Qué es
 IDE de escritorio Electron con agente embebido: chat, preview web, explorador, publicar (GitHub/Vercel/Supabase) y alimentación AI vía **ME AI**.
@@ -66,6 +66,11 @@ Visión: paste/drop imágenes + auto-route multimodal. Clone: tool `clone_web_pa
 - Tokens de bóveda nunca se imprimen en claro.
 - Supabase oficial ≠ proveedores de IA (DB vs modelos).
 - Preview CORS: sesión `persist:editcore-browser` + proxy local `/__editcore_proxy__/`.
+
+## Fase 2 — Microsoft Store (v5.4.5)
+- **Canal de extraños por la Store**: Microsoft firma, aloja y actualiza el paquete MSIX; el canal NSIS + GitHub Releases queda para Luis.
+- **Config `appx`** en package.json con identidad como placeholder declarado (`PENDIENTE-PARTNER-CENTER`): los valores reales salen de Partner Center y se pegan en `store-config.json`. `npm run dist:store` se niega a construir mientras quede un placeholder.
+- **Activos de tienda** en `build-resources/appx/` (manifiesto: `STORE-ASSETS.md`); guía de publicación paso a paso: `STORE-PUBLISHING-GUIDE.md` (incluye capacidades declaradas con su porqué y qué pasa con los datos del usuario al desinstalar en cada canal).
 
 ## Release v4.6.0 — Convergencia Total
 - **Motor único consolidado**: Convergencia total de `agent:run` y `editcore:chat` sobre `ChatOrchestrator` del kernel; eliminación de despachadores duplicados y neutralización de adaptadores legados.

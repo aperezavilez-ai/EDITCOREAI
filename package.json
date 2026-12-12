@@ -1,6 +1,6 @@
 {
   "name": "editcoreai",
-  "version": "5.4.4",
+  "version": "5.4.5",
   "editcoreForensic": {
     "skip": [
       "runtime/golden-templates"
@@ -31,6 +31,7 @@
     "test:runtime": "node --test runtime/*.test.js",
     "check": "node --check main.js && node --check preload.js && node --check renderer.js && node --check project-analysis.js && node --check runtime/editcore-claude-adapter.js && node --check runtime/action-registry.js && node --check runtime/ai-core.js && node --check runtime/task-manager.js && node --check runtime/workspace-api.js && node --check runtime/tool-dispatcher.js",
     "dist:win": "node scripts/build-windows.js",
+    "dist:store": "node scripts/build-store.js",
     "release:win": "electron-builder --win nsis --x64 --publish always",
     "cuentas:start": "node scripts/cuentas-start.js",
     "cuentas:restart": "node scripts/cuentas-start.js --restart",
@@ -73,7 +74,7 @@
     "productName": "EditCoreAI",
     "executableName": "EDITCOREAI",
     "npmRebuild": false,
-    "buildVersion": "5.4.4.0",
+    "buildVersion": "5.4.5.0",
     "artifactName": "EDITCOREAI-Setup.${ext}",
     "win": {
       "icon": "assets/logo.ico",
@@ -85,13 +86,16 @@
       "artifactName": "EDITCOREAI-Setup.${ext}"
     },
     "directories": {
-      "output": "release"
+      "output": "release",
+      "buildResources": "build-resources"
     },
     "files": [
       "**/*",
       "app/**/*",
       "src/**/*",
       "!.editcore/**",
+      "!build-resources/**",
+      "!store-config.json",
       "!.env*",
       "!**/.env.local",
       "!.claude/**",
@@ -147,6 +151,24 @@
       "createStartMenuShortcut": true,
       "shortcutName": "EditCoreAI",
       "deleteAppDataOnUninstall": false
+    },
+    "appx": {
+      "applicationId": "EditCoreAI",
+      "identityName": "PENDIENTE-PARTNER-CENTER",
+      "publisher": "CN=PENDIENTE-PARTNER-CENTER",
+      "publisherDisplayName": "PENDIENTE-PARTNER-CENTER",
+      "displayName": "EditCoreAI",
+      "backgroundColor": "#000000",
+      "languages": [
+        "es-ES",
+        "en-US"
+      ],
+      "capabilities": [
+        "runFullTrust",
+        "internetClient",
+        "privateNetworkClientServer"
+      ],
+      "artifactName": "EDITCOREAI-Store.${ext}"
     }
   },
   "productName": "EditCoreAI"
