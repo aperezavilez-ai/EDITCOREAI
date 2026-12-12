@@ -54,6 +54,88 @@ const RE_AUTORÍA_VERIFICACION = /(?:\bhe\s+(?:verificado|comprobado|confirmado)
 const RE_DECLARA_ARTEFACTO = /(?:\bhe\s+(?:creado|generado|escrito|exportado|guardado|preparado|elaborado)\b|\bcreé(?![a-záéíóúñü])|\bgeneré(?![a-záéíóúñü])|\bescribí(?![a-záéíóúñü])|\bexporté(?![a-záéíóúñü]))/i;
 const RE_ARCHIVO_DOC = /\b[\w\-.]+\.(?:pdf|docx?|xlsx?|csv)\b/i;
 
+// [CORRECCIÓN v5.4.4 — 2026-12-11] Guarda de IDENTIFICADORES
+// citados: la voz final citó dos veces un dominio inexistente
+// («api.el servicio de IA.com», corrupción de api.meai.cloud)
+// y el cierre lo dejó pasar como si fuera un dato leído. Las
+// guardas de arriba juzgan declaraciones; NADA contrastaba los
+// dominios/URLs que la voz cita contra lo que el turno
+// REALMENTE leyó o ejecutó. Esta guarda sí: extrae los tokens
+// con forma de dominio del texto final y los contrasta contra
+// el corpus de evidencia del turno (resúmenes de herramientas,
+// archivos aplicados, listados). Un dominio sin respaldo no se
+// publica como dato: se sustituye por una marca declarada y el
+// detalle lo nombra en su línea de auditoría.
+// Falsos positivos cuidados por construcción: solo cuentan
+// como dominio los tokens cuyo último segmento es un TLD real
+// de la lista — «package.json», «next.config.js», «route.ts»
+// (extensiones de archivo) y «5.4.3» (versiones, segmentos
+// numéricos) jamás casan; «localhost» no trae punto y tampoco
+// casa. La lista de genéricos/locales es corta y declarada.
+const TLDS_DOMINIO = new Set([
+  "com", "net", "org", "io", "co", "cloud", "ai", "app", "dev",
+  "mx", "es", "info", "biz", "me", "tv", "site", "online",
+  "tech", "digital", "studio", "global", "lat",
+]);
+const DOMINIOS_GENERICOS = new Set([
+  "localhost", "example.com", "example.org", "example.net",
+  "ejemplo.com", "dominio.com", "tudominio.com",
+]);
+const MARCA_DOMINIO_SIN_RESPALDO = "[dominio citado sin respaldo]";
+
+// Extrae las citas con forma de dominio de un texto:
+// [{ token, host }] con el token tal como aparece (esquema,
+// puerto y ruta incluidos) y el host normalizado en minúsculas.
+function extraerDominios(texto) {
+  const citas = [];
+  const re = /(?:https?:\/\/)?((?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+([a-zA-Z]{2,}))(?::\d+)?(?:\/[^\s"'\)\]<>]*)?/g;
+  let m;
+  const fuente = String(texto || "");
+  while ((m = re.exec(fuente)) !== null) {
+    // Parte de un correo (usuario@dominio) no es una cita del
+    // agente: es un identificador ajeno y no se juzga.
+    if (m.index > 0 && fuente[m.index - 1] === "@") continue;
+    const host = String(m[1] || "").toLowerCase();
+    const tld = String(m[2] || "").toLowerCase();
+    if (!TLDS_DOMINIO.has(tld)) continue;
+    // Token limpio: la ruta pudo comerse la puntuación que
+    // cierra la frase («…/ruta.»); eso no es parte de la cita.
+    const token = m[0].replace(/[.,;:!?]+$/, "");
+    citas.push({ token, host });
+  }
+  return citas;
+}
+
+function dominioRespaldado(host, corpusMinusculas, dominiosCorpus) {
+  if (DOMINIOS_GENERICOS.has(host)) return true;
+  if (corpusMinusculas.includes(host)) return true;
+  for (const d of dominiosCorpus) {
+    if (host === d || host.endsWith(`.${d}`) || d.endsWith(`.${host}`)) return true;
+  }
+  return false;
+}
+
+// Contrasta las citas de la voz contra el corpus de evidencia.
+// Devuelve la voz con cada token sin respaldo sustituido por la
+// marca declarada, y la lista de hosts sin respaldo (únicos, en
+// orden de aparición) para la línea de auditoría del detalle.
+function verificarDominiosCitas(voz, corpus) {
+  const corpusMinusculas = String(corpus || "").toLowerCase();
+  const dominiosCorpus = new Set(extraerDominios(corpus).map((c) => c.host));
+  const sinRespaldo = [];
+  const tokensSinRespaldo = new Set();
+  for (const cita of extraerDominios(voz)) {
+    if (dominioRespaldado(cita.host, corpusMinusculas, dominiosCorpus)) continue;
+    if (!sinRespaldo.includes(cita.host)) sinRespaldo.push(cita.host);
+    tokensSinRespaldo.add(cita.token);
+  }
+  let texto = String(voz || "");
+  for (const token of tokensSinRespaldo) {
+    texto = texto.split(token).join(MARCA_DOMINIO_SIN_RESPALDO);
+  }
+  return { voz: texto, sinRespaldo };
+}
+
 
 function componerRecibo(hechos, delegaciones, vozActual) {
   const pasos = Array.isArray(hechos?.pasos) ? hechos.pasos : [];
@@ -96,7 +178,7 @@ function componerRecibo(hechos, delegaciones, vozActual) {
   return { lineas, propuesta };
 }
 
-function componerCierre({ resultado, delegaciones = null }) {
+function componerCierre({ resultado, delegaciones = null, evidencia = null }) {
   const hechos = resultado?.hechos || { aplicados: [], fallos: [], denegadas: [] };
   const vozOriginal = String(resultado?.textoFinal || "");
 
@@ -251,7 +333,27 @@ function componerCierre({ resultado, delegaciones = null }) {
     }
   }
 
+  // [CORRECCIÓN v5.4.4] Guarda de dominios citados, sobre la
+  // voz FINAL ya compuesta (tras toda corrección y el piso):
+  // lo que se publica es lo que se contrasta. El corpus llega
+  // como parámetro o cosido al resultado por el bucle del turno
+  // (resultado.evidencia); sin corpus la guarda NO actúa —
+  // compatibilidad con llamadores viejos — porque contrastar
+  // contra nada marcaría toda cita como falsa.
+  const corpusEvidencia = (typeof evidencia === "string" && evidencia)
+    || (typeof resultado?.evidencia === "string" && resultado.evidencia)
+    || "";
+  if (corpusEvidencia) {
+    const verificacion = verificarDominiosCitas(voz, corpusEvidencia);
+    if (verificacion.sinRespaldo.length) {
+      corregida = true;
+      voz = verificacion.voz;
+      const linea = `Dominio citado sin respaldo en lo leído este turno: ${verificacion.sinRespaldo.join(", ")}`;
+      detalle = detalle ? `${detalle}\n${linea}` : linea;
+    }
+  }
+
   return { voz, vozOriginal, detalle, corregida };
 }
 
-module.exports = { componerCierre, componerRecibo, esVolcadoDeCodigo };
+module.exports = { componerCierre, componerRecibo, esVolcadoDeCodigo, extraerDominios, verificarDominiosCitas };

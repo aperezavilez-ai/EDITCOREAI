@@ -378,7 +378,19 @@ async function ejecutarTurno({ texto, llamarModelo, ejecutarHerramienta, herrami
     ? "ORDEN"
     : carril;
   const resumen = resumenDeHechos({ carril: carrilReportado, hechos, tokensUsados, llamadas, presupuestoAgotado, respuestaParcial, respuestaContinuada, trabajoSimuladoDetectado: trabajoSimuladoCorregido, tiempos });
-  return { carril: carrilReportado, textoFinal, llamadas, tokensUsados, presupuestoAgotado, respuestaParcial, herramientasEjecutadas, hechos, resumen, tiempos };
+  // [CORRECCIÓN v5.4.4] Corpus de evidencia del turno: todo lo
+  // que el turno leyó o ejecutó, tal como lo vio el modelo
+  // (resúmenes de los pasos, con el contenido de los archivos y
+  // los informes de la delegación), más lo aplicado y listado.
+  // Viaja cosido al resultado porque el llamador del cierre es
+  // el adaptador y no cambia: componerCierre lo lee de aquí
+  // para contrastar los dominios que la voz final cita.
+  const evidencia = [
+    ...hechos.pasos.map((p) => p.resumen || ""),
+    ...hechos.aplicados,
+    ...(hechos.listados || []).map((l) => l.path || ""),
+  ].join("\n");
+  return { carril: carrilReportado, textoFinal, llamadas, tokensUsados, presupuestoAgotado, respuestaParcial, herramientasEjecutadas, hechos, resumen, tiempos, evidencia };
 }
 
 module.exports = { ejecutarTurno, resumenDeHechos, PRESUPUESTOS };

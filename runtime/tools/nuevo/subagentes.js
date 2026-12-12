@@ -19,7 +19,22 @@ const { decidirTurno } = require("./despacho");
 const { ejecutarTurno } = require("./turno");
 
 const MAX_PASOS_SUBAGENTE = 6;
-const TIMEOUT_DEFECTO_MS = 60000;
+// [CORRECCIÓN v5.4.4 — 2026-12-11] El presupuesto por intento
+// sube de 60 s a 120 s: un subagente puede hacer hasta 6
+// llamadas al modelo y contra un proveedor lento 60 s no
+// alcanzaban ni para la primera oleada (juicio en vivo
+// 2026-12-11: 4 frentes delegados, 0/4 entregaron, todos por
+// timeout o error transitorio del proveedor).
+const TIMEOUT_DEFECTO_MS = 120000;
+// Reintentos ante causas TRANSITORIAS (timeout del intento o
+// error del proveedor: 502, corte de red): el fallo de un
+// intento no es el fallo del frente. 2 reintentos = 3 intentos
+// en total, con espera creciente entre intentos (base × 3^n:
+// 3 s y 9 s con la base de producción). «sin_informe» NO se
+// reintenta: el modelo respondió y no entregó — eso no lo
+// arregla otra llamada idéntica.
+const REINTENTOS_DEFECTO = 2;
+const ESPERA_BASE_DEFECTO_MS = 3000;
 
 // [CORRECCIÓN 2 — auditoría 2026-11-24] Roles REALES del motor:
 // cada especialista es una llamada al modelo del turno con su
@@ -97,7 +112,7 @@ Trabaja solo en tu encargo y cierra con un informe breve y concreto (máximo 300
 </subagente_editcore>`;
 }
 
-async function correrSubagente(tarea, { llamarModelo, ejecutarHerramienta }) {
+async function correrSubagente(tarea, { llamarModelo, ejecutarHerramienta }, progreso) {
   const permitidas = new Set(Array.isArray(tarea.herramientas) ? tarea.herramientas : []);
   const systemPrompt = construirPromptSubagente(tarea, permitidas);
   const mensajes = [
@@ -110,6 +125,13 @@ async function correrSubagente(tarea, { llamarModelo, ejecutarHerramienta }) {
     const resp = await llamarModelo({ mensajes, herramientas: [...permitidas] });
     llamadas += 1;
     tokens += Number(resp?.uso?.total || 0);
+    // Contabilidad EN VIVO en el objeto compartido: si el
+    // intento se corta por timeout, delegarUna lee de aquí lo
+    // realmente consumido en vez de reportar 0/0.
+    if (progreso) {
+      progreso.llamadas = llamadas;
+      progreso.tokens = tokens;
+    }
     const pedidos = Array.isArray(resp?.toolCalls) ? resp.toolCalls : [];
     if (!pedidos.length) {
       const texto = String(resp?.texto || "").trim();
@@ -137,7 +159,13 @@ async function correrSubagente(tarea, { llamarModelo, ejecutarHerramienta }) {
   return { entrego: false, motivoNoEntrega: "sin_informe", llamadas, tokens };
 }
 
-async function delegarUna(tarea, deps, timeoutMs) {
+const esperarMs = (ms) => new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
+
+// Un intento: correrSubagente contra el reloj. El progreso del
+// intento vive en un objeto propio que delegarUna fotografía al
+// cortar: lo que el intento consumió queda contado aunque su
+// promesa huérfana siga viva tras el timeout.
+async function intentoSubagente(tarea, deps, timeoutMs, progreso) {
   let timer;
   const timeout = new Promise((_, reject) => {
     timer = setTimeout(() => {
@@ -147,31 +175,71 @@ async function delegarUna(tarea, deps, timeoutMs) {
     }, timeoutMs);
   });
   try {
-    const r = await Promise.race([correrSubagente(tarea, deps), timeout]);
-    return { id: tarea.id, rol: tarea.rol, ...r };
-  } catch (err) {
-    if (err?.codigo === "timeout") {
-      return { id: tarea.id, rol: tarea.rol, entrego: false, motivoNoEntrega: "timeout", llamadas: 0, tokens: 0 };
-    }
-    return {
-      id: tarea.id,
-      rol: tarea.rol,
-      entrego: false,
-      motivoNoEntrega: "error_proveedor",
-      detalle: String(err?.message || err).slice(0, 200),
-      llamadas: 0,
-      tokens: 0,
-    };
+    return await Promise.race([correrSubagente(tarea, deps, progreso), timeout]);
   } finally {
     clearTimeout(timer);
   }
 }
 
-// Todas las tareas corren a la vez, cada una con su timeout:
-// ninguna espera a otra ni muere con otra.
-async function delegar(tareas, { llamarModelo, ejecutarHerramienta, timeoutMs = TIMEOUT_DEFECTO_MS } = {}) {
+async function delegarUna(tarea, deps, opciones = {}) {
+  const timeoutMs = opciones.timeoutMs ?? TIMEOUT_DEFECTO_MS;
+  const reintentosMax = Math.max(0, opciones.reintentos ?? REINTENTOS_DEFECTO);
+  const esperaBaseMs = opciones.esperaBaseMs ?? ESPERA_BASE_DEFECTO_MS;
+  let llamadasPrevias = 0;
+  let tokensPrevios = 0;
+  let reintentos = 0;
+  for (;;) {
+    const progreso = { llamadas: 0, tokens: 0 };
+    try {
+      const r = await intentoSubagente(tarea, deps, timeoutMs, progreso);
+      // Entrega (o no-entrega DECLARADA por el propio modelo:
+      // «sin_informe» vuelve como resultado, no como excepción,
+      // y jamás entra al circuito de reintentos).
+      return {
+        id: tarea.id,
+        rol: tarea.rol,
+        ...r,
+        llamadas: llamadasPrevias + r.llamadas,
+        tokens: tokensPrevios + r.tokens,
+        reintentos,
+      };
+    } catch (err) {
+      // Lo consumido por el intento cortado se suma ANTES de
+      // decidir: la contabilidad final nunca reporta 0/0 de un
+      // subagente que sí trabajó.
+      llamadasPrevias += progreso.llamadas;
+      tokensPrevios += progreso.tokens;
+      const esTimeout = err?.codigo === "timeout";
+      const motivo = esTimeout ? "timeout" : "error_proveedor";
+      if (reintentos < reintentosMax) {
+        reintentos += 1;
+        await esperarMs(esperaBaseMs * Math.pow(3, reintentos - 1));
+        continue;
+      }
+      const resultado = {
+        id: tarea.id,
+        rol: tarea.rol,
+        entrego: false,
+        motivoNoEntrega: motivo,
+        llamadas: llamadasPrevias,
+        tokens: tokensPrevios,
+        reintentos,
+      };
+      if (!esTimeout) resultado.detalle = String(err?.message || err).slice(0, 200);
+      return resultado;
+    }
+  }
+}
+
+// Todas las tareas corren a la vez, cada una con su timeout y
+// sus reintentos: ninguna espera a otra ni muere con otra.
+// Opciones: timeoutMs por intento, reintentos (defecto 2) y
+// esperaBaseMs entre reintentos (defecto 3000; las baterías
+// inyectan esperas cortas sin dejar de probar el mecanismo).
+async function delegar(tareas, { llamarModelo, ejecutarHerramienta, timeoutMs = TIMEOUT_DEFECTO_MS, reintentos = REINTENTOS_DEFECTO, esperaBaseMs = ESPERA_BASE_DEFECTO_MS } = {}) {
   const deps = { llamarModelo, ejecutarHerramienta };
-  return Promise.all((tareas || []).map((t) => delegarUna(t, deps, timeoutMs)));
+  const opciones = { timeoutMs, reintentos, esperaBaseMs };
+  return Promise.all((tareas || []).map((t) => delegarUna(t, deps, opciones)));
 }
 
 function delegacionCompleta(resultados) {
@@ -182,6 +250,15 @@ function lineaAuditoria(resultados) {
   const rs = resultados || [];
   const entregaron = rs.filter((r) => r.entrego).length;
   let linea = `Subagentes: ${entregaron}/${rs.length} entregaron`;
+  // Los reintentos se nombran tal como pasaron: una entrega
+  // tras reintentar no se disfraza de entrega directa, y un
+  // frente que agotó sus reintentos lo declara.
+  const conReintentos = rs.filter((r) => (r.reintentos || 0) > 0);
+  if (conReintentos.length) {
+    linea += ` · reintentos: ${conReintentos.map((r) => (r.entrego
+      ? `${r.id} entregó tras ${r.reintentos} reintento(s)`
+      : `${r.id} agotó ${r.reintentos} reintento(s) sin entregar`)).join(", ")}`;
+  }
   const faltantes = rs.filter((r) => !r.entrego);
   if (faltantes.length) {
     linea += ` · sin informe: ${faltantes.map((r) => `${r.id} (${r.motivoNoEntrega || "sin_informe"})`).join(", ")}`;
@@ -203,4 +280,4 @@ async function atenderEnParalelo({ texto, llamarModelo, ejecutarHerramienta, mem
   return { atendido: true, resultado };
 }
 
-module.exports = { delegar, delegacionCompleta, lineaAuditoria, atenderEnParalelo, MAX_PASOS_SUBAGENTE, ROLES_SUBAGENTE, herramientasParaRol };
+module.exports = { delegar, delegacionCompleta, lineaAuditoria, atenderEnParalelo, MAX_PASOS_SUBAGENTE, TIMEOUT_DEFECTO_MS, REINTENTOS_DEFECTO, ROLES_SUBAGENTE, herramientasParaRol };
