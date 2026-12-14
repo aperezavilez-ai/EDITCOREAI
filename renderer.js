@@ -1894,10 +1894,57 @@ function hayLlaveMeaiDirecta() {
   return false;
 }
 
-// La señal canónica de sesión es la que chat-home publica en
-// window.__editcoreSession (la misma que usa isCurrentUserAdmin):
-// sesión de EditCoreAI autenticada.
+// [CORRECCIÓN v5.4.9 — el renderer es dueño de su señal de sesión]
+// La v5.4.8 hizo que isCloudUser() leyera la sesión de
+// window.__editcoreSession, pero esa variable SOLO la publica
+// chat-home al refrescar su UI de créditos del inicio: el chat de
+// proyecto jamás pedía la sesión a main. En la app empaquetada
+// (Microsoft Store) los turnos de la prueba del extraño corrieron
+// con la variable sin publicar ⇒ «sin sesión» ⇒ perfiles locales
+// por defecto ⇒ Auto cayó a Nexus local por tercera vez
+// («0 acciones - 0 archivos», 2026-12-14). En la instalación del
+// administrador su llave directa enmascara el defecto. Desde esta
+// versión el renderer pide la sesión a main al arrancar
+// (editcoreAuth.getSession) y se suscribe a «auth:session-changed»
+// para republicarla en cada cambio (login, logout, refresco), con
+// la misma forma que usa chat-home: la real en
+// window.__editcoreRealSession y la misma en
+// window.__editcoreSession; sin autenticar, null. Sin puente
+// (web/dev sin preload) no se toca nada y manda el respaldo de
+// siempre: lo que chat-home haya publicado en window.
+let sesionPropiaDelRenderer; // undefined = el puente aún no responde; null = sin sesión
+let sesionPropiaSuscrita = false;
+
+function publicarSesionDelRenderer(sesion) {
+  const real = sesion?.isAuthenticated ? sesion : null;
+  sesionPropiaDelRenderer = real;
+  window.__editcoreRealSession = real;
+  window.__editcoreSession = real;
+}
+
+function iniciarSesionPropiaDelRenderer() {
+  const auth = window.editcoreAuth;
+  if (!auth?.getSession) return; // sin puente: comportamiento previo intacto
+  if (!sesionPropiaSuscrita && typeof auth.onSessionChanged === "function") {
+    sesionPropiaSuscrita = true;
+    try {
+      auth.onSessionChanged((sesion) => publicarSesionDelRenderer(sesion));
+    } catch { /* el puente falló al suscribir: queda la petición inicial */ }
+  }
+  try {
+    Promise.resolve(auth.getSession())
+      .then((sesion) => publicarSesionDelRenderer(sesion))
+      .catch(() => { /* main no respondió: manda el respaldo de window */ });
+  } catch { /* puente inutilizable: comportamiento previo intacto */ }
+}
+
+// La señal manda en este orden: primero la propia del renderer
+// (pedida a main y refrescada por «auth:session-changed»); si el
+// puente aún no responde, el respaldo es lo que chat-home haya
+// publicado en window.__editcoreSession (la misma que usa
+// isCurrentUserAdmin): sesión de EditCoreAI autenticada.
 function haySesionEditCoreActiva() {
+  if (sesionPropiaDelRenderer !== undefined) return sesionPropiaDelRenderer?.isAuthenticated === true;
   const sesion = window.__editcoreSession || window.__editcoreRealSession;
   return sesion?.isAuthenticated === true;
 }
@@ -16004,6 +16051,7 @@ async function ensureDefaultModelSelectionMode() {
 }
 
 async function boot() {
+  iniciarSesionPropiaDelRenderer();
   performance.mark?.("editcore-boot-start");
   try { ensurePreviewWebviewPartition(state?.projectRoot || ""); } catch { /* ignore */ }
   // Quitar UI legacy Review/Stop/Done + follow-up si quedó en el DOM
