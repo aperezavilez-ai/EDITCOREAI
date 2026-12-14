@@ -1856,8 +1856,60 @@ async function saveProviderProfiles(profiles) {
 const CLOUD_SESSION_API_KEY = "editcore-session";
 let cloudModelState = { ids: [...MEAI_PROVIDER_MODELS], baseUrl: "" };
 
-function isCloudUser() {
+// [CORRECCIÓN v5.4.8 — la ruta de nube existe de verdad] isCloudUser()
+// estuvo cableado a `return false`: los perfiles de sesión en la nube
+// (cloudProviderProfiles) existían pero jamás se entregaban, y en una
+// instalación limpia el único perfil usable era Nexus local — el
+// selector Auto caía ahí y cada turno cerraba con «0 acciones -
+// 0 archivos», así que ni la guía del primer arranque podía completar
+// su cambio (prueba del extraño, 2026-12-14). La regla real: hay
+// sesión de EditCoreAI activa Y no existe una llave ME AI directa
+// configurada. Con llave directa manda la ruta directa de siempre:
+// la instalación del administrador queda intacta.
+
+// Una llave directa es una clave real del proveedor (sk-…) guardada
+// en la configuración. La centinela de sesión y la marca local de
+// Nexus («local-no-key») no son llaves directas.
+function llaveMeaiDirectaReal(valor) {
+  const key = String(valor || "").trim();
+  return key.startsWith("sk-") && key !== CLOUD_SESSION_API_KEY;
+}
+
+// Busca la llave directa en las mismas fuentes que la propia app
+// consulta para resolver la clave del proveedor (las de
+// resolveProviderApiKey): config de proveedores, perfiles guardados,
+// config del chat y almacenes legados.
+function hayLlaveMeaiDirecta() {
+  if (llaveMeaiDirectaReal(loadJson("editcore-providers", {})?.meai?.apiKey)) return true;
+  const perfiles = loadJson("editcore-provider-profiles", []);
+  if (Array.isArray(perfiles) && perfiles.some((p) => p?.providerKey === "meai" && llaveMeaiDirectaReal(p.apiKey))) return true;
+  const chat = loadJson("editcore-chat-config", {});
+  if (chat?.providerKey === "meai" && llaveMeaiDirectaReal(chat.apiKey)) return true;
+  try {
+    const v3 = JSON.parse(localStorage.getItem("gafcoreai_providers_v3") || "{}");
+    if (llaveMeaiDirectaReal(v3?.meai?.apiKey)) return true;
+    const legado = JSON.parse(localStorage.getItem("gafcoreai_providers") || "{}");
+    if (llaveMeaiDirectaReal(legado?.meai?.apiKey)) return true;
+  } catch { /* almacén legado ilegible: no bloquea la ruta de nube */ }
   return false;
+}
+
+// La señal canónica de sesión es la que chat-home publica en
+// window.__editcoreSession (la misma que usa isCurrentUserAdmin):
+// sesión de EditCoreAI autenticada.
+function haySesionEditCoreActiva() {
+  const sesion = window.__editcoreSession || window.__editcoreRealSession;
+  return sesion?.isAuthenticated === true;
+}
+
+// Tabla de verdad pura de la ruta (la fija la batería de la v5.4.8):
+// usuario de nube ⟺ sesión activa Y sin llave directa.
+function esUsuarioNube({ sesionActiva = false, llaveDirecta = false } = {}) {
+  return sesionActiva === true && llaveDirecta !== true;
+}
+
+function isCloudUser() {
+  return esUsuarioNube({ sesionActiva: haySesionEditCoreActiva(), llaveDirecta: hayLlaveMeaiDirecta() });
 }
 
 function cloudProviderProfiles() {

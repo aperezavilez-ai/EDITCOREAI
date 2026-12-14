@@ -1,6 +1,6 @@
 # EDITCOREAI — MANIFESTO DE AUTOCONOCIMIENTO
 
-Versión producto: **5.4.7**. Este archivo es la fuente de verdad que el agente debe leer (vía system prompt) para saber qué es EDITCOREAI, qué puede hacer y qué no debe re-escanear.
+Versión producto: **5.4.8**. Este archivo es la fuente de verdad que el agente debe leer (vía system prompt) para saber qué es EDITCOREAI, qué puede hacer y qué no debe re-escanear.
 
 ## Qué es
 IDE de escritorio Electron con agente embebido: chat, preview web, explorador, publicar (GitHub/Vercel/Supabase) y alimentación AI vía **ME AI**.
@@ -81,6 +81,11 @@ Visión: paste/drop imágenes + auto-route multimodal. Clone: tool `clone_web_pa
 - **Defecto cazado en la prueba del extraño (2026-12-14)**: la app instalada desde la Store no podía iniciar sesión («El servidor de cuentas no está configurado en esta instalación») porque el paquete salió sin `runtime/editcore-cloud.generated.json`: ningún constructor corría la generación y ninguna compuerta la verificaba. La app de diario no lo notaba porque corre desde la carpeta fuente y lee `.env.local`.
 - **Corrección de raíz**: `scripts/build-store.js` y `scripts/build-windows.js` generan la config desde `.env.local` (lógica única en `scripts/write-cloud-config.js`, importable y con su CLI intacta) y la revalidan con `loadCloudConfig` en semántica empaquetada ANTES de electron-builder; si no queda configurada, la construcción se detiene con el motivo en español. La compuerta revalida aunque el archivo ya exista.
 - **Batería** `test/cloud-config-build-gate.test.js`: generación desde fixture, rechazo sin archivo / con service_role / sin URL https, aceptación con fixture válido y presencia estructural del paso en ambos constructores antes de electron-builder.
+
+## Corrección — La ruta de nube por sesión llega al agente (v5.4.8)
+- **Defecto cazado en la repetición de la prueba del extraño (2026-12-14)**: con el login ya corregido, el agente de una instalación limpia respondió «[⚡EditCore Nexus]» con «Completado - 0 acciones - 0 archivos» dos veces. Causa leída en el código: en `renderer.js`, `isCloudUser()` estaba cableada a `return false`, así que los perfiles de nube por sesión (`cloudProviderProfiles()`, llave centinela hacia el ai-proxy — ruta que en main.js sí está completa) jamás se entregaban; el único perfil usable sin llave propia era Nexus local («local-no-key») y Auto caía ahí. La instalación de diario no lo sufre porque su config trae su llave directa propia (ruta admin).
+- **Corrección de raíz**: `isCloudUser()` decide con estado real — sesión activa de EditCoreAI Y sin llave directa configurada ⇒ usuario de nube (perfiles `cloud:` del servidor vía ai-proxy); con llave directa propia ⇒ ruta directa intacta. La guía del primer arranque hereda la misma resolución porque manda por el chat normal del renderer.
+- **Batería** `test/ruta-nube-sesion-v548.test.js`: tabla de verdad de la decisión (sin sesión ⇒ no nube; sesión sin llave ⇒ perfiles cloud sin Nexus; sesión con llave `sk-` ⇒ ruta directa intacta), resolución Auto en estado fresco con sesión eligiendo un perfil cloud y no Nexus, y pin de la herencia de la guía.
 
 ## Release v4.6.0 — Convergencia Total
 - **Motor único consolidado**: Convergencia total de `agent:run` y `editcore:chat` sobre `ChatOrchestrator` del kernel; eliminación de despachadores duplicados y neutralización de adaptadores legados.
