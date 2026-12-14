@@ -18,6 +18,17 @@ if (!fs.existsSync(bundledRtk) || !fs.statSync(bundledRtk).isFile()) {
   throw new Error(`Falta el binario requerido para el release: ${bundledRtk}`);
 }
 
+// Config de cuentas: el paquete debe llevar runtime/editcore-cloud.generated.json
+// o la app instalada no puede iniciar sesion. Se genera desde .env.local y se
+// revalida con la semantica de la app empaquetada ANTES de electron-builder
+// (y antes de limpiar release/: si la compuerta falla, no se destruye nada).
+const { generarConfigCuentas, verificarConfigCuentas } = require("./write-cloud-config");
+generarConfigCuentas();
+const problemasConfigCuentas = verificarConfigCuentas();
+if (problemasConfigCuentas.length) {
+  throw new Error(`Compuerta de config de cuentas FALLIDA; NO se construye el paquete: ${problemasConfigCuentas.join("; ")}`);
+}
+
 fs.mkdirSync(releaseDir, { recursive: true });
 for (const entry of fs.readdirSync(releaseDir, { withFileTypes: true })) {
   const target = path.join(releaseDir, entry.name);

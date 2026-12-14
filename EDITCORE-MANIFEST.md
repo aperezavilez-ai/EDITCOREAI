@@ -1,6 +1,6 @@
 # EDITCOREAI — MANIFESTO DE AUTOCONOCIMIENTO
 
-Versión producto: **5.4.6**. Este archivo es la fuente de verdad que el agente debe leer (vía system prompt) para saber qué es EDITCOREAI, qué puede hacer y qué no debe re-escanear.
+Versión producto: **5.4.7**. Este archivo es la fuente de verdad que el agente debe leer (vía system prompt) para saber qué es EDITCOREAI, qué puede hacer y qué no debe re-escanear.
 
 ## Qué es
 IDE de escritorio Electron con agente embebido: chat, preview web, explorador, publicar (GitHub/Vercel/Supabase) y alimentación AI vía **ME AI**.
@@ -76,6 +76,11 @@ Visión: paste/drop imágenes + auto-route multimodal. Clone: tool `clone_web_pa
 - **Guía de primer arranque en el chat** (`runtime/first-run-onboarding.js` + tarjeta en chat-home): quien instala desde la Store recibe un proyecto de ejemplo y un recorrido en la voz del agente. La marca vive en `userData/onboarding.json` (en_curso / completado / omitido); omitida o completada no vuelve a salir, y a medias se reanuda en el paso que falta.
 - **Ejemplo empaquetado** en `ejemplo/` (landing de una panadería ficticia, sin dependencias, con su `.editcore/roadmap.json`): al primer arranque se copia a `Documentos\EditCoreAI\Proyectos` del usuario y el escáner lo descubre como cualquier proyecto. Nunca se trabaja sobre la copia empaquetada.
 - **Los pasos avanzan solo con hechos**: la sesión se verifica en main contra `authManager`, el ejemplo debe quedar como proyecto activo, y la tarea del recorrido (titular nuevo + color principal nuevo) se comprueba en el disco de la copia antes de marcarse. Sin cuenta no hay callejón: la guía lo declara, el ejemplo queda creado y explorable, y el recorrido se reanuda al entrar.
+
+## Corrección — La app empaquetada lleva su config de cuentas (v5.4.7)
+- **Defecto cazado en la prueba del extraño (2026-12-14)**: la app instalada desde la Store no podía iniciar sesión («El servidor de cuentas no está configurado en esta instalación») porque el paquete salió sin `runtime/editcore-cloud.generated.json`: ningún constructor corría la generación y ninguna compuerta la verificaba. La app de diario no lo notaba porque corre desde la carpeta fuente y lee `.env.local`.
+- **Corrección de raíz**: `scripts/build-store.js` y `scripts/build-windows.js` generan la config desde `.env.local` (lógica única en `scripts/write-cloud-config.js`, importable y con su CLI intacta) y la revalidan con `loadCloudConfig` en semántica empaquetada ANTES de electron-builder; si no queda configurada, la construcción se detiene con el motivo en español. La compuerta revalida aunque el archivo ya exista.
+- **Batería** `test/cloud-config-build-gate.test.js`: generación desde fixture, rechazo sin archivo / con service_role / sin URL https, aceptación con fixture válido y presencia estructural del paso en ambos constructores antes de electron-builder.
 
 ## Release v4.6.0 — Convergencia Total
 - **Motor único consolidado**: Convergencia total de `agent:run` y `editcore:chat` sobre `ChatOrchestrator` del kernel; eliminación de despachadores duplicados y neutralización de adaptadores legados.

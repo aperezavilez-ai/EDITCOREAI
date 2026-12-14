@@ -73,6 +73,22 @@ function construirPaqueteTienda() {
     console.error("[dist:store] Identidad valida, pero el paquete appx solo se construye en Windows (electron-builder necesita el SDK de Windows). Corre npm run dist:store en el Windows de Luis.");
     process.exit(1);
   }
+  // Config de cuentas: el paquete debe llevar runtime/editcore-cloud.generated.json
+  // o la app instalada no puede iniciar sesion. Se genera desde .env.local y se
+  // revalida con la semantica de la app empaquetada ANTES de electron-builder.
+  const { generarConfigCuentas, verificarConfigCuentas } = require("./write-cloud-config");
+  try {
+    generarConfigCuentas();
+  } catch (error) {
+    console.error(`[dist:store] Config de cuentas no generada; NO se construye el paquete: ${error.message}`);
+    process.exit(1);
+  }
+  const problemasConfig = verificarConfigCuentas();
+  if (problemasConfig.length) {
+    console.error("[dist:store] Compuerta de config de cuentas FALLIDA; NO se construye el paquete:");
+    for (const p of problemasConfig) console.error(`  - ${p}`);
+    process.exit(1);
+  }
   const builder = require.resolve("electron-builder/out/cli/cli.js", { paths: [appRoot] });
   const args = [
     builder, "--win", "appx", "--x64",
