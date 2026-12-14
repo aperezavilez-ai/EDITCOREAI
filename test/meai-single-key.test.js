@@ -66,7 +66,16 @@ test("main aplica la regla al leer y al guardar la bóveda", () => {
   const main = fs.readFileSync(path.join(root, "main.js"), "utf8");
   const uses = main.match(/require\("\.\/runtime\/meai-single-key"\)\.unifyMeaiSecureState/g) || [];
   assert.ok(uses.length >= 2);
-  assert.match(main, /meaiAlreadyConfigured \|\| !apiKey\.startsWith\("sk-"\)/);
+  // [HIGIENE FASE 2, 2026-12-14] La aserción anterior fijaba la
+  // presencia de la resurrección de llaves (la guarda
+  // meaiAlreadyConfigured de la inyección desde .meai-keys.local).
+  // Esa inyección se eliminó de raíz: lo que esta batería fija
+  // ahora es su AUSENCIA — ninguna llave entra a la bóveda desde
+  // archivos del disco ni desde el entorno al arrancar.
+  assert.doesNotMatch(main, /meaiAlreadyConfigured/);
+  assert.doesNotMatch(main, /function gatewayToolsDir/);
+  assert.doesNotMatch(main, /function readLocalKeysFile/);
+  assert.doesNotMatch(main, /require\("\.\/runtime\/meai-single-key"\)\.resolveMeaiEnvKey/);
 });
 
 // [PROVEEDOR RETIRADO — decisión del dueño 2026-11-09] El panel ya solo

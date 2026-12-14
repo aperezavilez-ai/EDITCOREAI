@@ -325,13 +325,22 @@ function createIdleTimeout(idleMs, maxTotalMs = 0) {
   };
 }
 
-async function readOpenAiStream(response, onTextDelta, signal, onActivity) {
+async function readOpenAiStream(response, onTextDelta, signal, onActivity, onFirstChunk) {
   const reader = response.body?.getReader?.();
   if (!reader) return null;
   const decoder = new TextDecoder();
   let pending = "";
   let text = "";
   let streamUsage = {};
+  // [FASE 3 · PUNTO 1] Primer token: aviso único al procesar el
+  // primer delta REAL (texto, razonamiento o llamada a
+  // herramienta); un delta de puro rol/metadatos no cuenta.
+  let firstChunkFired = false;
+  const fireFirstChunk = () => {
+    if (firstChunkFired) return;
+    firstChunkFired = true;
+    try { onFirstChunk?.(); } catch { /* ignore */ }
+  };
   const toolCalls = new Map();
   const toolCallKeyByIndex = new Map();
   const onAbort = () => {
@@ -373,13 +382,16 @@ async function readOpenAiStream(response, onTextDelta, signal, onActivity) {
       const delta = data?.choices?.[0]?.delta || data?.choices?.[0]?.message || {};
       const reasoning = delta.reasoning || delta.reasoning_content || delta.thought || "";
       if (reasoning) {
+        fireFirstChunk();
         try { onTextDelta?.(reasoning, { reasoning: true }); } catch { /* ignore */ }
       }
       const content = deltaText(delta.content ?? data?.choices?.[0]?.text);
       if (content) {
+        fireFirstChunk();
         text += content;
         try { onTextDelta?.(content); } catch { /* ignore */ }
       }
+      if ((delta.tool_calls || []).length || delta.function_call) fireFirstChunk();
       for (const call of delta.tool_calls || []) {
         const index = Number(call.index) || 0;
         const key = call.id ? `id:${call.id}` : (toolCallKeyByIndex.get(index) || `index:${index}`);
@@ -425,13 +437,22 @@ async function readOpenAiStream(response, onTextDelta, signal, onActivity) {
   }
 }
 
-async function readAnthropicStream(response, onTextDelta, signal, onActivity) {
+async function readAnthropicStream(response, onTextDelta, signal, onActivity, onFirstChunk) {
   const reader = response.body?.getReader?.();
   if (!reader) return null;
   const decoder = new TextDecoder();
   let pending = "";
   let text = "";
   let streamUsage = {};
+  // [FASE 3 · PUNTO 1] Primer token: aviso único al primer
+  // bloque/delta real (texto o herramienta), igual que en
+  // readOpenAiStream.
+  let firstChunkFired = false;
+  const fireFirstChunk = () => {
+    if (firstChunkFired) return;
+    firstChunkFired = true;
+    try { onFirstChunk?.(); } catch { /* ignore */ }
+  };
   const toolCalls = new Map();
   let currentToolId = "";
   const onAbort = () => {
@@ -452,6 +473,7 @@ async function readAnthropicStream(response, onTextDelta, signal, onActivity) {
       try { data = JSON.parse(value.slice(5).trim()); } catch { continue; }
       const type = String(data?.type || "");
       if (type === "content_block_start" && data?.content_block?.type === "tool_use") {
+        fireFirstChunk();
         currentToolId = String(data.content_block.id || `tool-${toolCalls.size}`);
         toolCalls.set(currentToolId, {
           id: currentToolId,
@@ -461,12 +483,15 @@ async function readAnthropicStream(response, onTextDelta, signal, onActivity) {
       } else if (type === "content_block_delta") {
         const delta = data?.delta || {};
         if (delta.type === "text_delta" && delta.text) {
+          fireFirstChunk();
           text += delta.text;
           try { onTextDelta?.(delta.text); } catch { /* ignore */ }
         } else if (delta.type === "input_json_delta" && delta.partial_json && currentToolId) {
+          fireFirstChunk();
           const current = toolCalls.get(currentToolId);
           if (current) current.function.arguments += delta.partial_json;
         } else if (typeof delta.text === "string" && delta.text) {
+          fireFirstChunk();
           text += delta.text;
           try { onTextDelta?.(delta.text); } catch { /* ignore */ }
         }
@@ -526,7 +551,7 @@ function adapterFor(definition) {
         await parseProviderJsonOrThrow(response);
       }
       if (wantStream && contentType.includes("text/event-stream")) {
-        const streamed = await readOpenAiStream(response, input.onTextDelta, input.signal, input.onActivity);
+        const streamed = await readOpenAiStream(response, input.onTextDelta, input.signal, input.onActivity, input.onFirstChunk);
         if (streamed) return { ...streamed, toolCalls: normalizeToolCallsOut(streamed.toolCalls) };
       }
       if (contentType.includes("text/html")) {
@@ -534,6 +559,8 @@ function adapterFor(definition) {
         throw createGatewayTimeoutError(response.status || 524, body.slice(0, 200));
       }
       const data = await parseProviderJsonOrThrow(response);
+      // Sin streaming: el primer token ES la respuesta completa.
+      try { input.onFirstChunk?.(); } catch { /* ignore */ }
       const message = data?.choices?.[0]?.message || data?.message || {};
       const textContent = Array.isArray(message.content)
         ? message.content.map((part) => part.text || "").join("")
@@ -586,7 +613,7 @@ function adapterFor(definition) {
         throw err;
       }
       if (wantStream && contentType.includes("text/event-stream")) {
-        const streamed = await readAnthropicStream(response, input.onTextDelta, input.signal, input.onActivity);
+        const streamed = await readAnthropicStream(response, input.onTextDelta, input.signal, input.onActivity, input.onFirstChunk);
         return streamed ? { ...streamed, toolCalls: normalizeToolCallsOut(streamed.toolCalls) } : streamed;
       }
       if (contentType.includes("text/html")) {
@@ -594,6 +621,8 @@ function adapterFor(definition) {
         throw createGatewayTimeoutError(response.status || 524, body.slice(0, 200));
       }
       const data = await parseProviderJsonOrThrow(response);
+      // Sin streaming: el primer token ES la respuesta completa.
+      try { input.onFirstChunk?.(); } catch { /* ignore */ }
       const blocks = Array.isArray(data.content) ? data.content : [];
       const text = blocks.filter((part) => part.type === "text").map((part) => part.text || "").join("");
       if (wantStream && text) {
@@ -628,6 +657,8 @@ function adapterFor(definition) {
         signal: input.signal,
       });
       const data = await parseProviderJsonOrThrow(response);
+      // Sin streaming: el primer token ES la respuesta completa.
+      try { input.onFirstChunk?.(); } catch { /* ignore */ }
       const parts = data?.candidates?.[0]?.content?.parts || [];
       const text = parts.map((part) => part.text || "").join("");
       if (typeof input.onTextDelta === "function" && text) {

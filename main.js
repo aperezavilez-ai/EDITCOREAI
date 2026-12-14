@@ -1,5 +1,10 @@
 const { app, BrowserWindow, ipcMain, dialog, Menu, shell, safeStorage, session, clipboard, nativeImage, nativeTheme } = require("electron");
 
+// [FASE 3 · PUNTO 1] Marca de arranque del proceso main: el
+// presupuesto de arranque se mide desde aquí hasta que la
+// primera ventana principal se muestra (displayWindow).
+const __fieldMetricsProcessStart = Date.now();
+
 // ============================================================================
 // BLINDAJE DE ARRANQUE: SAFE IPC WRAPPER & BOOT GUARD
 // ============================================================================
@@ -374,6 +379,30 @@ function logStartup(message, error) {
     const detail = error ? ` ${error?.stack || error?.message || error}` : "";
     fs.appendFileSync(logPath, `[${new Date().toISOString()}] ${message}${detail}\n`, "utf8");
   } catch {}
+}
+
+// [FASE 3 · PUNTO 1] Métricas de campo (runtime/field-metrics):
+// singleton perezoso sobre userData. Al crearse conecta el
+// sumidero de primer token del camino kernel (provider.js).
+// Todo fallo se traga: medir jamás tumba la app.
+let __fieldMetricsInstance = null;
+function fieldMetrics() {
+  try {
+    if (!__fieldMetricsInstance) {
+      const { getFieldMetrics } = require("./runtime/field-metrics");
+      let version = "";
+      try { version = app.getVersion(); } catch { /* sin versión */ }
+      __fieldMetricsInstance = getFieldMetrics(app.getPath("userData"), version);
+      try {
+        require("./runtime/tools/provider").setPrimerTokenSink((perfil, ms) => {
+          try { __fieldMetricsInstance?.record("primer_token", { ms, perfil }); } catch { /* ignore */ }
+        });
+      } catch { /* el camino kernel medirá cuando se conecte */ }
+    }
+    return __fieldMetricsInstance;
+  } catch {
+    return null;
+  }
 }
 
 function migrateLegacyUserData() {
@@ -1523,6 +1552,31 @@ function createWindow(options = {}) {
     win.show();
     win.focus();
     logStartup("startup:window-shown");
+    // [FASE 3 · PUNTO 1] Arranque y memoria en reposo, una sola
+    // vez por proceso (la primera ventana que se muestra): el
+    // arranque se mide proceso→ventana visible; la memoria, a
+    // los 30 s de mostrada, ya estabilizado el arranque. Solo
+    // proceso main (no hay puente de memoria del renderer).
+    try {
+      if (!globalThis.__fieldMetricsArranqueRegistrado) {
+        globalThis.__fieldMetricsArranqueRegistrado = true;
+        const fm = fieldMetrics();
+        if (fm) {
+          fm.record("arranque", { ms: Math.max(0, Date.now() - __fieldMetricsProcessStart) });
+          const timer = setTimeout(() => {
+            try {
+              const mu = process.memoryUsage();
+              fm.record("memoria_reposo", {
+                rssMb: Math.round(mu.rss / 1048576),
+                heapUsedMb: Math.round(mu.heapUsed / 1048576),
+                heapTotalMb: Math.round(mu.heapTotal / 1048576),
+              });
+            } catch { /* medir nunca tumba la app */ }
+          }, 30_000);
+          if (typeof timer.unref === "function") timer.unref();
+        }
+      }
+    } catch { /* medir nunca tumba la app */ }
   };
 
   win.once("ready-to-show", displayWindow);
@@ -3989,6 +4043,22 @@ async function callProvider({ baseUrl, apiKey, model, messages, providerKey = ""
     const trackedTextDelta = onTextDelta
       ? (delta) => { if (delta) streamedAny = true; return onTextDelta(delta); }
       : null;
+    // [FASE 3 · PUNTO 1] Primer token de ESTE camino (el bucle
+    // propio de main vía AiCore): t0 al enviar el intento y
+    // aviso al primer delta real. El reintento por protocolo
+    // de texto es otra petición: reinicia la marca.
+    let t0PrimerToken = Date.now();
+    let primerTokenAvisado = false;
+    const onFirstChunk = () => {
+      if (primerTokenAvisado) return;
+      primerTokenAvisado = true;
+      try {
+        fieldMetrics()?.record("primer_token", {
+          ms: Math.max(0, Date.now() - t0PrimerToken),
+          perfil: `${activeModel}@${new URL(endpoint).hostname}`,
+        });
+      } catch { /* medir nunca tumba el turno */ }
+    };
     const ledgerRow = tokenLedger?.begin({
       ...(ledgerContext || {}),
       provider: new URL(endpoint).hostname,
@@ -4000,7 +4070,7 @@ async function callProvider({ baseUrl, apiKey, model, messages, providerKey = ""
     try {
       let result;
       try {
-        result = await runtimeAiCore.complete({ provider: providerId, apiKey: activeApiKey, model: activeModel, messages: safeMessages, tools: enableTools ? tools : [], temperature: resolveFactualTemperature(), signal: requestSignal, maxAttempts: 1, onTextDelta: trackedTextDelta, onActivity: idleTimeout.touch });
+        result = await runtimeAiCore.complete({ provider: providerId, apiKey: activeApiKey, model: activeModel, messages: safeMessages, tools: enableTools ? tools : [], temperature: resolveFactualTemperature(), signal: requestSignal, maxAttempts: 1, onTextDelta: trackedTextDelta, onActivity: idleTimeout.touch, onFirstChunk });
       } catch (error) {
         if (!enableTools || !isProviderToolUnsupported(error)) throw error;
         const textProtocolMessages = [
@@ -4008,7 +4078,9 @@ async function callProvider({ baseUrl, apiKey, model, messages, providerKey = ""
           { role: "user", content: "El proveedor no acepto herramientas nativas. Continua usando el protocolo JSON textual de EditCore: responde SOLO con {\"type\":\"tool\",\"name\":\"...\",\"input\":{...}} o {\"type\":\"final\",\"text\":\"...\"}." },
         ];
         idleTimeout.touch();
-        result = await runtimeAiCore.complete({ provider: providerId, apiKey: activeApiKey, model: activeModel, messages: textProtocolMessages, tools: [], temperature: resolveFactualTemperature(), signal: requestSignal, maxAttempts: 1, onActivity: idleTimeout.touch });
+        t0PrimerToken = Date.now();
+        primerTokenAvisado = false;
+        result = await runtimeAiCore.complete({ provider: providerId, apiKey: activeApiKey, model: activeModel, messages: textProtocolMessages, tools: [], temperature: resolveFactualTemperature(), signal: requestSignal, maxAttempts: 1, onActivity: idleTimeout.touch, onFirstChunk });
         result.decisionSource = "text_protocol_no_native_tools";
       }
       result.usage = { ...normalizeUsage(result.usage, estimatedRequestTokens, result.text), model: activeModel, request_input_tokens_estimate: estimatedRequestTokens, provider_host: new URL(endpoint).hostname, request_attempt: attempt };
@@ -8713,136 +8785,34 @@ ipcMain.handle("agent:steer", async (event, input = {}) => {
 });
 
 
-function readLocalKeysFile(filePath) {
-  const out = {};
-  if (!filePath || !fs.existsSync(filePath)) return out;
-  try {
-    for (const line of fs.readFileSync(filePath, "utf8").split(/\r?\n/)) {
-      const trimmed = String(line || "").trim();
-      if (!trimmed || trimmed.startsWith("#")) continue;
-      const i = trimmed.indexOf("=");
-      if (i <= 0) continue;
-      let value = trimmed.slice(i + 1).trim();
-      if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) value = value.slice(1, -1);
-      out[trimmed.slice(0, i).trim()] = value;
-    }
-  } catch {}
-  return out;
-}
-
-function gatewayToolsDir() {
-  const candidates = [
-    path.join("D:\\PROGRAMAS IA\\GAFCORE GATEWAY", "tools"),
-    path.resolve(__dirname, "..", "..", "..", "GAFCORE GATEWAY", "tools"),
-  ];
-  return candidates.find((dir) => fs.existsSync(dir)) || "";
-}
-
+// [HIGIENE FASE 2, 2026-12-14] Esta función SOLO limpia residuo
+// del gateway retirado de la bóveda. Ya NO inyecta llaves desde
+// ningún archivo del disco (la carpeta del gateway con su
+// .meai-keys.local) ni desde variables de entorno / .env.local
+// (resolveMeaiEnvKey): esa resurrección hacía que CUALQUIER
+// instalación en la máquina del administrador — incluida la de
+// la Microsoft Store — arrancara con su llave personal y sus
+// perfiles, y la ruta de nube de un usuario normal jamás se
+// tomaba (causa raíz de las rondas 2-4 de la prueba del
+// extraño). Los perfiles que el usuario YA tenga guardados en
+// su bóveda no se tocan: solo se filtra el residuo del gateway.
 function ensureDirectUpstreamProfiles() {
   if (hasUserLock(readSecureState())) return false;
   try {
     scrubGatewayFromSecureState();
     const secure = readSecureState();
-    const toolsDir = gatewayToolsDir();
     const rawProviders = Array.isArray(secure["editcore-custom-providers"]) ? secure["editcore-custom-providers"] : [];
     const rawProfiles = Array.isArray(secure["editcore-provider-profiles"]) ? secure["editcore-provider-profiles"] : [];
     const cleanedProviders = rawProviders.filter((provider) => !isGatewayResidueProvider(provider));
-    let profiles = rawProfiles.filter((profile) => !isGatewayResidueProfile(profile));
-    let changed = cleanedProviders.length !== rawProviders.length || profiles.length !== rawProfiles.length;
-    if (changed) {
-      secure["editcore-custom-providers"] = cleanedProviders;
-      secure["editcore-provider-profiles"] = profiles;
-    }
-    const providers = secure["editcore-providers"] && typeof secure["editcore-providers"] === "object"
-      ? { ...secure["editcore-providers"] }
-      : {};
-
-    // ME AI es el único gateway directo: este arranque solo inyecta sus
-    // perfiles desde .meai-keys.local (ver upsertDirect más abajo).
-
-    const upsertDirect = ({ providerKey, providerName, baseUrl, model, apiKey }) => {
-      const key = String(apiKey || "").trim();
-      if (!key.startsWith("sk-")) return;
-      const previousProvider = providers[providerKey] || {};
-      if (previousProvider.apiKey !== key || previousProvider.baseUrl !== baseUrl) {
-        providers[providerKey] = { ...previousProvider, baseUrl, apiKey: key, label: providerName };
-        changed = true;
-      }
-      const profileId = `${providerKey}:${model}`;
-      const index = profiles.findIndex((item) => item.id === profileId || (item.providerKey === providerKey && item.model === model));
-      const next = {
-        id: profileId,
-        providerKey,
-        providerName,
-        baseUrl,
-        apiKey: key,
-        model,
-        status: "active",
-        catalogConfirmed: true,
-        chatVerified: true,
-        checkedAt: Date.now(),
-        error: "",
-      };
-      if (index >= 0) {
-        const merged = { ...profiles[index], ...next };
-        if (JSON.stringify(profiles[index]) !== JSON.stringify(merged)) {
-          profiles[index] = merged;
-          changed = true;
-        }
-      } else {
-        profiles.push(next);
-        changed = true;
-      }
-      const filtered = profiles.filter((p, i) => i === index || !(p.providerKey === providerKey && p.model === model && p.id !== profileId));
-      if (filtered.length !== profiles.length) {
-        profiles = filtered;
-        changed = true;
-      }
-    };
-
-    if (toolsDir) {
-      const meaiKeys = readLocalKeysFile(path.join(toolsDir, ".meai-keys.local"));
-      const meaiSingleKey = String(meaiKeys["claude-sonnet-4.6"] || meaiKeys.default || meaiKeys.meai || "").trim();
-      const meaiAlreadyConfigured = String(providers.meai?.apiKey || "").trim() !== "";
-      for (const model of MEAI_GATEWAY_MODELS) {
-        const apiKey = meaiSingleKey;
-        if (meaiAlreadyConfigured || !apiKey.startsWith("sk-")) continue;
-        upsertDirect({
-          providerKey: "meai",
-          providerName: "ME AI Cloud",
-          baseUrl: "https://api.meai.cloud/v1",
-          model,
-          apiKey,
-        });
-      }
-    }
-
-    const envMeaiKey = require("./runtime/meai-single-key").resolveMeaiEnvKey();
-    if (envMeaiKey && envMeaiKey.startsWith("sk-") && providers.meai?.apiKey !== envMeaiKey) {
-      providers.meai = {
-        ...(providers.meai || {}),
-        baseUrl: "https://api.meai.cloud/v1",
-        apiKey: envMeaiKey,
-        singleKey: true,
-      };
-      for (const p of profiles) {
-        if (p && p.providerKey === "meai") {
-          p.apiKey = envMeaiKey;
-          p.status = "active";
-          p.error = "";
-        }
-      }
-      changed = true;
-    }
-
+    const profiles = rawProfiles.filter((profile) => !isGatewayResidueProfile(profile));
+    const changed = cleanedProviders.length !== rawProviders.length || profiles.length !== rawProfiles.length;
     if (!changed) return false;
-    secure["editcore-providers"] = providers;
-    secure["editcore-provider-profiles"] = profiles;
     secure["editcore-custom-providers"] = cleanedProviders;
+    secure["editcore-provider-profiles"] = profiles;
     writeSecureState(secure);
     return true;
   } catch (error) {
-    console.error("No se pudieron crear perfiles directos upstream:", error);
+    console.error("No se pudo limpiar el residuo de perfiles directos:", error);
     return false;
   }
 }

@@ -212,7 +212,11 @@ function componerCierre({ resultado, delegaciones = null, evidencia = null }) {
       if ((hechos.fallos || []).length) {
         partes.push(`Fallos del turno: ${hechos.fallos.map((f) => f.nombre).join(", ")}.`);
       }
-      partes.push("El detalle del turno está en la contabilidad de abajo, tal como ocurrió.");
+      // [HIGIENE FASE 2, 2026-12-14] La frase anterior apuntaba a
+      // un supuesto detalle «de abajo» que no existe en la app.
+      // Los fallos ya van listados arriba cuando los hay; el
+      // cierre no apunta a ningún lugar.
+      partes.push("Pídeme la tarea de nuevo y la ejecuto.");
       voz = partes.join(" ");
     }
   }
@@ -231,7 +235,9 @@ function componerCierre({ resultado, delegaciones = null, evidencia = null }) {
     if ((hechos.fallos || []).length) {
       partes.push(`Fallos del turno: ${hechos.fallos.map((f) => f.nombre).join(", ")}.`);
     }
-    partes.push("El detalle del turno está en la contabilidad de abajo, tal como ocurrió.");
+    // [HIGIENE FASE 2, 2026-12-14] Sin apuntar a un detalle
+    // inexistente; ver la nota en la guarda gemela.
+    partes.push("Pídeme la tarea de nuevo y la ejecuto.");
     voz = partes.join(" ");
   }
 

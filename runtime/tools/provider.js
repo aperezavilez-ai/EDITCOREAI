@@ -169,7 +169,34 @@ async function callChatSingleAttempt({
   }
 }
 
+// [FASE 3 · PUNTO 1] Medición de primer token: main inyecta el
+// sumidero (el módulo de métricas de campo) con
+// setPrimerTokenSink; sin sumidero no se mide nada y este
+// archivo no gana dependencias nuevas. Medir jamás tumba un
+// turno: todo el aviso va envuelto y se traga cualquier error.
+let primerTokenSink = null;
+function setPrimerTokenSink(fn) {
+  primerTokenSink = typeof fn === "function" ? fn : null;
+}
+function etiquetaPerfilPrimerToken(url, body) {
+  let host = "";
+  try { host = new URL(String(url || "")).hostname; } catch { /* sin host */ }
+  return `${String(body?.model || "?")}@${host || "?"}`;
+}
+
 async function sendChatRequest({ url, body, apiKey, wantStream, signal, requestSignal, onTextDelta, onActivity }) {
+  // t0 del envío: el primer token se mide desde que la petición
+  // sale hasta que llega el primer delta real del stream (o la
+  // respuesta completa, si el proveedor no hace streaming).
+  const t0PrimerToken = Date.now();
+  let primerTokenAvisado = false;
+  const onFirstChunk = () => {
+    if (primerTokenAvisado) return;
+    primerTokenAvisado = true;
+    try {
+      primerTokenSink?.(etiquetaPerfilPrimerToken(url, body), Math.max(0, Date.now() - t0PrimerToken));
+    } catch { /* medir nunca tumba el turno */ }
+  };
   let res;
   try {
     res = await fetch(url, {
@@ -203,7 +230,7 @@ async function sendChatRequest({ url, body, apiKey, wantStream, signal, requestS
       await parseProviderJsonOrThrow(res);
     }
     if (wantStream && contentType.includes("text/event-stream")) {
-      const streamed = await readOpenAiStream(res, onTextDelta, requestSignal, onActivity);
+      const streamed = await readOpenAiStream(res, onTextDelta, requestSignal, onActivity, onFirstChunk);
       const msg = {
         content: streamed?.text || "",
         tool_calls: streamed?.toolCalls || [],
@@ -229,6 +256,8 @@ async function sendChatRequest({ url, body, apiKey, wantStream, signal, requestS
       throw createGatewayTimeoutError(res.status || 524, html.slice(0, 200));
     }
     const data = await parseProviderJsonOrThrow(res);
+    // Sin streaming: el primer token ES la respuesta completa.
+    onFirstChunk();
     const msg = data.choices?.[0]?.message || {};
     let toolCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
     if (!toolCalls.length && Array.isArray(msg.toolCalls)) toolCalls = msg.toolCalls;
@@ -441,6 +470,8 @@ async function callChat({
 module.exports = {
   callChat,
   callChatSingleAttempt,
+  // [FASE 3 · PUNTO 1] Sumidero de primer token (lo inyecta main).
+  setPrimerTokenSink,
   orderProfiles,
   rejectedKeys,
   normalizeUsage,
