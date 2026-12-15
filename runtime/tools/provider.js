@@ -164,6 +164,17 @@ async function callChatSingleAttempt({
   const requestSignal = mergeAbortSignals(signal, idle.signal);
   try {
     return await sendChatRequest({ url, body, apiKey, wantStream, signal, requestSignal, onTextDelta, onActivity: idle.touch });
+  } catch (error) {
+    // [FASE 3 · PUNTO 2] Aviso de turno fallido al sumidero que
+    // inyecta main (el reporte opt-in). El viraje del usuario
+    // (AGENT_STEER) NO es un fallo: es una orden suya. Avisar
+    // jamás tumba el turno: el error original se relanza igual.
+    if (error?.code !== "AGENT_STEER") {
+      try {
+        turnoFallidoSink?.(String(error?.code || (error?.status ? `http_${error.status}` : "") || error?.name || "Error"));
+      } catch { /* reportar nunca tumba el turno */ }
+    }
+    throw error;
   } finally {
     idle.clear();
   }
@@ -177,6 +188,15 @@ async function callChatSingleAttempt({
 let primerTokenSink = null;
 function setPrimerTokenSink(fn) {
   primerTokenSink = typeof fn === "function" ? fn : null;
+}
+
+// [FASE 3 · PUNTO 2] Sumidero de turno fallido: main lo inyecta
+// con setTurnoFallidoSink (el reporte opt-in de errores); sin
+// sumidero no se reporta nada y este archivo no gana
+// dependencias nuevas. Recibe solo un código corto del fallo.
+let turnoFallidoSink = null;
+function setTurnoFallidoSink(fn) {
+  turnoFallidoSink = typeof fn === "function" ? fn : null;
 }
 function etiquetaPerfilPrimerToken(url, body) {
   let host = "";
@@ -472,6 +492,8 @@ module.exports = {
   callChatSingleAttempt,
   // [FASE 3 · PUNTO 1] Sumidero de primer token (lo inyecta main).
   setPrimerTokenSink,
+  // [FASE 3 · PUNTO 2] Sumidero de turno fallido (lo inyecta main).
+  setTurnoFallidoSink,
   orderProfiles,
   rejectedKeys,
   normalizeUsage,

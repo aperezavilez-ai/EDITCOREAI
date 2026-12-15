@@ -3056,6 +3056,21 @@
       });
     });
 
+    // [FASE 3 · PUNTO 2] Reporte opt-in de errores: el
+    // interruptor refleja la preferencia guardada en main y la
+    // actualiza al cambiar. Sin puente (web) no se muestra
+    // activo jamás: la preferencia vive en la app.
+    const fieldReportToggle = $("settingsFieldReportToggle");
+    if (fieldReportToggle && window.editcoreFieldReport?.getOptIn) {
+      window.editcoreFieldReport.getOptIn()
+        .then((r) => { fieldReportToggle.checked = r?.optIn === true; })
+        .catch(() => { fieldReportToggle.checked = false; });
+      fieldReportToggle.addEventListener("change", async (ev) => {
+        try { await window.editcoreFieldReport.setOptIn(ev.target.checked === true); }
+        catch { /* la preferencia se re-lee al abrir Configuración */ }
+      });
+    }
+
     // Idioma selector
     $("settingsLangSelect")?.addEventListener("change", async (ev) => {
       const lang = ev.target.value;

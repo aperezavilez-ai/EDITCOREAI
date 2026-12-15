@@ -33,6 +33,8 @@ function maskBootErrorPaths(text) {
 }
 
 process.on("uncaughtException", (error) => {
+  // [FASE 3 · PUNTO 2] Aviso al reporte opt-in (solo el código).
+  try { fieldReport()?.report("crash", { superficie: "main", codigo: codigoDeError(error) }); } catch { /* reportar nunca tumba la app */ }
   console.error("[CRITICAL BOOT GUARD] Uncaught Exception:", error);
   if (__editcoreBooting && !__editcoreBootErrorHandled) {
     __editcoreBootErrorHandled = true;
@@ -61,6 +63,8 @@ process.on("uncaughtException", (error) => {
 });
 
 process.on("unhandledRejection", (reason) => {
+  // [FASE 3 · PUNTO 2] Aviso al reporte opt-in (solo el código).
+  try { fieldReport()?.report("crash", { superficie: "main", codigo: codigoDeError(reason) }); } catch { /* reportar nunca tumba la app */ }
   console.warn("[CRITICAL BOOT GUARD] Unhandled Promise Rejection:", reason);
 });
 
@@ -403,6 +407,41 @@ function fieldMetrics() {
   } catch {
     return null;
   }
+}
+
+// [FASE 3 · PUNTO 2] Reporte opt-in de errores (runtime/
+// field-report): singleton perezoso sobre userData, hermano
+// del de métricas. Al crearse conecta el sumidero de turno
+// fallido del camino kernel. La nube sale de la config de
+// cuentas (URL + clave pública; jamás service_role). Todo
+// fallo se traga: reportar jamás tumba la app.
+let __fieldReportInstance = null;
+function fieldReport() {
+  try {
+    if (!__fieldReportInstance) {
+      const { getFieldReporter } = require("./runtime/field-report");
+      let version = "";
+      try { version = app.getVersion(); } catch { /* sin versión */ }
+      let cloud = { configured: false };
+      try { cloud = require("./runtime/editcore-cloud-config").loadCloudConfig(); } catch { /* sin nube */ }
+      __fieldReportInstance = getFieldReporter({ dir: app.getPath("userData"), version, cloud });
+      try {
+        require("./runtime/tools/provider").setTurnoFallidoSink((codigo) => {
+          try { __fieldReportInstance?.report("turno_fallido", { superficie: "kernel", codigo }); } catch { /* ignore */ }
+        });
+      } catch { /* el camino kernel reportará cuando se conecte */ }
+    }
+    return __fieldReportInstance;
+  } catch {
+    return null;
+  }
+}
+
+// Código corto de un error para el reporte de campo: su
+// code, su status HTTP o su nombre de clase. NUNCA el mensaje
+// (puede traer rutas y datos del usuario); el módulo sanea.
+function codigoDeError(error) {
+  return String(error?.code || (error?.status ? `http_${error.status}` : "") || error?.name || "Error");
 }
 
 function migrateLegacyUserData() {
@@ -1563,6 +1602,13 @@ function createWindow(options = {}) {
         const fm = fieldMetrics();
         if (fm) {
           fm.record("arranque", { ms: Math.max(0, Date.now() - __fieldMetricsProcessStart) });
+          // [FASE 3 · PUNTO 2] La cola de eventos del reporte
+          // opt-in se vacía al arrancar (si el usuario lo
+          // activó y la nube está configurada).
+          const flushTimer = setTimeout(() => {
+            try { fieldReport()?.flush(); } catch { /* reportar nunca tumba la app */ }
+          }, 5_000);
+          if (typeof flushTimer.unref === "function") flushTimer.unref();
           const timer = setTimeout(() => {
             try {
               const mu = process.memoryUsage();
@@ -1571,6 +1617,22 @@ function createWindow(options = {}) {
                 heapUsedMb: Math.round(mu.heapUsed / 1048576),
                 heapTotalMb: Math.round(mu.heapTotal / 1048576),
               });
+              // [FASE 3 · PUNTO 2] Con las tres mediciones del
+              // Punto 1 ya vivas, un presupuesto excedido se
+              // avisa al reporte opt-in como evento de campo.
+              try {
+                const fr = fieldReport();
+                if (fr) {
+                  const { evaluarPresupuestos } = require("./runtime/field-metrics");
+                  for (const violacion of evaluarPresupuestos(fm.leerRegistros())) {
+                    fr.report("presupuesto_excedido", {
+                      superficie: "main",
+                      codigo: violacion.tipo,
+                      detalle: { valor: violacion.valor, max: violacion.max },
+                    });
+                  }
+                }
+              } catch { /* reportar nunca tumba la app */ }
             } catch { /* medir nunca tumba la app */ }
           }, 30_000);
           if (typeof timer.unref === "function") timer.unref();
@@ -1637,6 +1699,9 @@ function createWindow(options = {}) {
     }
   });
   win.webContents.on("render-process-gone", (_event, details) => {
+    // [FASE 3 · PUNTO 2] Aviso al reporte opt-in: la razón de
+    // Electron es un token cerrado (crashed, oom, killed...).
+    try { fieldReport()?.report("renderer_caido", { superficie: "renderer", codigo: String(details?.reason || "desconocido") }); } catch { /* reportar nunca tumba la app */ }
     logStartup(`render-process-gone ${JSON.stringify(details)}`);
   });
   win.on("unresponsive", () => logStartup("window unresponsive"));
@@ -4165,6 +4230,9 @@ async function callProvider({ baseUrl, apiKey, model, messages, providerKey = ""
       }
     }
   }
+  // [FASE 3 · PUNTO 2] Turno fallido del camino propio de main:
+  // aviso al reporte opt-in (solo el código, jamás el mensaje).
+  try { fieldReport()?.report("turno_fallido", { superficie: "main", codigo: codigoDeError(lastError) }); } catch { /* reportar nunca tumba el turno */ }
   throw toUserFacingProviderError(lastError) || new Error("El proveedor no respondio.");
 }
 
@@ -6041,6 +6109,23 @@ function onboardingEstadoSeguro() {
   }
   return guia.estadoGuia(userDataDir);
 }
+
+// [FASE 3 · PUNTO 2] Opt-in del reporte de errores: la
+// Configuración lee y fija la preferencia; el módulo decide
+// todo lo demás (sin opt-in no se encola ni se envía nada).
+ipcMain.handle("field-report:get-opt-in", async () => {
+  try { return { optIn: fieldReport()?.getOptIn() === true }; }
+  catch { return { optIn: false }; }
+});
+
+ipcMain.handle("field-report:set-opt-in", async (_event, valor) => {
+  try {
+    const fr = fieldReport();
+    const activo = fr ? fr.setOptIn(valor === true) : false;
+    if (activo) { try { void fr.flush(); } catch { /* ignore */ } }
+    return { optIn: activo };
+  } catch { return { optIn: false }; }
+});
 
 ipcMain.handle("onboarding:estado", async () => {
   try {

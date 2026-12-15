@@ -21,6 +21,14 @@ contextBridge.exposeInMainWorld("editcoreChat", {
   cancel: (input = {}) => ipcRenderer.invoke("editcore:cancel", input),
 });
 
+// [FASE 3 · PUNTO 2] Opt-in del reporte anónimo de errores:
+// la Configuración solo lee/fija la preferencia; los eventos
+// los genera y envía main, nunca el renderer.
+contextBridge.exposeInMainWorld("editcoreFieldReport", {
+  getOptIn: () => ipcRenderer.invoke("field-report:get-opt-in"),
+  setOptIn: (valor) => ipcRenderer.invoke("field-report:set-opt-in", valor === true),
+});
+
 contextBridge.exposeInMainWorld("editcoreMultiAgent", {
   health: () => ipcRenderer.invoke("multiagent:health"),
   agents: () => ipcRenderer.invoke("multiagent:agents"),
