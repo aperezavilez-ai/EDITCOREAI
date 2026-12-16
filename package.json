@@ -1,6 +1,6 @@
 {
   "name": "editcoreai",
-  "version": "5.6.1",
+  "version": "5.6.2",
   "editcoreForensic": {
     "skip": [
       "runtime/golden-templates"
@@ -74,7 +74,7 @@
     "productName": "EditCoreAI",
     "executableName": "EDITCOREAI",
     "npmRebuild": false,
-    "buildVersion": "5.6.1.0",
+    "buildVersion": "5.6.2.0",
     "artifactName": "EDITCOREAI-Setup.${ext}",
     "win": {
       "icon": "assets/logo.ico",

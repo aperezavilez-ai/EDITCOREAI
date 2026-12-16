@@ -1,6 +1,6 @@
 # EDITCOREAI — MANIFESTO DE AUTOCONOCIMIENTO
 
-Versión producto: **5.6.1**. Este archivo es la fuente de verdad que el agente debe leer (vía system prompt) para saber qué es EDITCOREAI, qué puede hacer y qué no debe re-escanear.
+Versión producto: **5.6.2**. Este archivo es la fuente de verdad que el agente debe leer (vía system prompt) para saber qué es EDITCOREAI, qué puede hacer y qué no debe re-escanear.
 
 ## Qué es
 IDE de escritorio Electron con agente embebido: chat, preview web, explorador, publicar (GitHub/Vercel/Supabase) y alimentación AI vía **ME AI**.
@@ -107,6 +107,11 @@ Visión: paste/drop imágenes + auto-route multimodal. Clone: tool `clone_web_pa
 - **Defecto juzgado en vivo por Luis sobre la v5.6.0 (2026-12-16), dos causas raíz**: (1) la lista PROYECTOS del panel de configuración se llenaba con todos los proyectos sin tope ni desplazamiento propio y aplastaba las CATEGORÍAS en ambos paneles; (2) `applyI18nLanguage()` etiquetaba las tarjetas del panel General **por posición** (`groupCards[0..2]`), así que al entrar la tarjeta de reportes de la v5.6.0 la pasada de idioma la rebautizó «Indexación Continua del Repositorio», a la de indexación la llamó «Permisos del Agente» y el panel mostró dos tarjetas de permisos — el interruptor de reportes quedó disfrazado e imposible de encontrar.
 - **Corrección**: PROYECTOS es ahora un encabezado **desplegable** (`#settingsProjectsToggle`) que nace cerrado en cada apertura del panel y, abierto, la lista se desplaza dentro de su propia caja con altura máxima de 168 px (`.ec-settings-projects-box` con `max-height`/`overflow-y`, y la lista de categorías con `min-height: 0` para encogerse sin desaparecer). Las tarjetas del panel General se etiquetan **por su control** (`#settingsLangSelect`, `#settingsDeepIndexToggle`, `#chatHomeSettingsPerms`), nunca por posición.
 - **Batería** `test/settings-panel-fase3.test.js` (7 casos): desplegable cerrado de fábrica con sus atributos ARIA, tope y desplazamiento de la caja, `min-height: 0` de la lista de categorías, cableado del desplegable, cierre al abrir el panel, y la prohibición fijada del etiquetado posicional `groupCards[n]`.
+
+## Novedad — El turno fallido del pre-vuelo también se reporta (v5.6.2)
+- **Hueco cazado en la prueba en vivo del Punto 2 (2026-12-16)**: el camino completo del reporte quedó probado en vivo (la primera fila real en `field_events` fue un `presupuesto_excedido` de arranque de la v5.6.1), pero el `turno_fallido` provocado sin internet NO llegó: sin conexión, el turno muere en el **pre-vuelo** — `authManager.getAccessToken()` lanza `AuthError NETWORK` dentro del handler `editcore:chat` — *antes* de llegar al proveedor, sin pasar ni por el sink del kernel ni por el gancho de `callProvider()`. Es el fallo más común del mundo real (quedarse sin conexión) y quedaba invisible.
+- **Corrección de raíz**: ayudante `reportarTurnoFallidoMain(error)` en main.js, invocado en los catch de **ambos** handlers de chat (`editcore:chat` y `agent:run`), por donde escapa todo fallo del turno convertido en error para el usuario. Reporta `turno_fallido` con superficie `main` y el código saneado de siempre; el viraje del usuario (`AGENT_STEER`) y su cancelación (`AbortError`) no se reportan.
+- **Batería**: `test/field-report-fase3.test.js` suma el caso del pre-vuelo (el ayudante existe, excluye viraje y cancelación, y está invocado exactamente en los dos catch).
 
 ## Release v4.6.0 — Convergencia Total
 - **Motor único consolidado**: Convergencia total de `agent:run` y `editcore:chat` sobre `ChatOrchestrator` del kernel; eliminación de despachadores duplicados y neutralización de adaptadores legados.

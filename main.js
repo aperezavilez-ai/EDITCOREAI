@@ -444,6 +444,20 @@ function codigoDeError(error) {
   return String(error?.code || (error?.status ? `http_${error.status}` : "") || error?.name || "Error");
 }
 
+// [FASE 3 · PUNTO 2] Aviso de turno fallido para los handlers de
+// chat (editcore:chat y agent:run): cubre los fallos que escapan
+// como excepción ANTES de llegar al proveedor — el caso real del
+// 2026-12-16: sin internet, el token de cuentas (getAccessToken)
+// lanza en el pre-vuelo y el turno muere sin pasar ni por el
+// sink del kernel ni por callProvider(). El viraje del usuario
+// (AGENT_STEER) y su cancelación (AbortError) NO son fallos.
+function reportarTurnoFallidoMain(error) {
+  try {
+    if (String(error?.code || "") === "AGENT_STEER" || error?.name === "AbortError") return;
+    fieldReport()?.report("turno_fallido", { superficie: "main", codigo: codigoDeError(error) });
+  } catch { /* reportar nunca tumba el turno */ }
+}
+
 function migrateLegacyUserData() {
   if (hasUserLock(readSecureState())) return;
   const targetRoot = app.getPath("userData");
@@ -2232,6 +2246,9 @@ ipcMain.handle("editcore:chat", async (_event, input = {}) => {
   } catch (error) {
     // [EDITCORE-INTEGRAL-B7] La corrida fallida también se desregistra.
     if (chatRunId) unregisterChatRun(sender.id, chatRunId);
+    // [FASE 3 · PUNTO 2] Todo fallo que escapa del turno pasa por
+    // aquí (también el pre-vuelo de cuentas): se reporta el código.
+    reportarTurnoFallidoMain(error);
     throw new Error(toUserFacingError(error));
   }
 });
@@ -8060,6 +8077,9 @@ ipcMain.handle("agent:run", async (event, input = {}) => {
         archivos: Array.isArray(out?.archivos) ? out.archivos : [],
       };
     } catch (error) {
+      // [FASE 3 · PUNTO 2] Igual que en editcore:chat: el fallo que
+      // escapa del turno (también el pre-vuelo) se reporta.
+      reportarTurnoFallidoMain(error);
       throw new Error(typeof toUserFacingError === "function" ? toUserFacingError(error) : String(error?.message || error));
     } finally {
       if (activeAgentRuns.get(runKey) === runState) activeAgentRuns.delete(runKey);

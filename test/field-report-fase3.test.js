@@ -175,6 +175,23 @@ test("un directorio imposible nunca lanza", async () => {
   assert.equal(r.sent, 0);
 });
 
+test("los handlers de chat reportan el fallo que escapa antes del proveedor (pre-vuelo)", () => {
+  const mainSrc = fs.readFileSync(path.join(__dirname, "..", "main.js"), "utf8");
+  // El ayudante existe, reporta turno_fallido en main y excluye
+  // el viraje del usuario y su cancelación.
+  assert.match(mainSrc, /function reportarTurnoFallidoMain\(error\)/);
+  const ayudante = mainSrc.match(/function reportarTurnoFallidoMain\(error\) \{[\s\S]*?\n\}/);
+  assert.ok(ayudante, "el ayudante debe existir");
+  assert.match(ayudante[0], /"turno_fallido"/);
+  assert.match(ayudante[0], /AGENT_STEER/);
+  assert.match(ayudante[0], /AbortError/);
+  // Y está invocado en los catch de AMBOS handlers (editcore:chat
+  // y agent:run): el caso real fue el AuthError NETWORK del
+  // pre-vuelo de cuentas, que no toca ningún otro gancho.
+  const invocaciones = mainSrc.match(/reportarTurnoFallidoMain\(error\);/g) || [];
+  assert.equal(invocaciones.length, 2);
+});
+
 test("provider.js avisa el turno fallido al sumidero y no avisa el viraje AGENT_STEER", async () => {
   const provider = require("../runtime/tools/provider");
   const avisos = [];
