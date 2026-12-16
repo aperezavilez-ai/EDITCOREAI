@@ -54,12 +54,43 @@ assert.equal(modelSupportsVision("text-only-7b"), false);
 }
 
 {
+  // [REESCRITA — CIERRE DE RESURRECCIÓN, FASE 4] Antes este
+  // caso no pasaba candidatos y esperaba la ruta a glm-5.2 con
+  // la llave DEL ENTORNO (por eso solo pasaba en la máquina de
+  // Luis, que tiene .env.local): el candidato fabricado se
+  // asignaba directo, saltándose hasta el puntaje de visión.
+  // Ahora el candidato es explícito y pasa por el puntaje,
+  // como lo pasan los llamadores reales desde los perfiles
+  // guardados en la bóveda.
   const routedNexus = ensureVisionRoute({
     model: "editcore-nexus-v5",
     images: [{ dataUrl: tinyPng }],
+    candidates: [
+      { model: "claude-sonnet-4.6", apiKey: "sk-explicita", baseUrl: "https://api.meai.cloud/v1", providerKey: "meai" },
+    ],
   });
   assert.equal(routedNexus.routed, true);
-  assert.equal(routedNexus.model, "glm-5.2");
+  assert.equal(routedNexus.model, "claude-sonnet-4.6");
+  assert.equal(routedNexus.apiKey, "sk-explicita");
+}
+
+{
+  // Sin candidato explícito NO hay ruta, aunque el entorno
+  // traiga una llave: nada se fabrica desde process.env.
+  const previas = { a: process.env.EDITCOREAI_MEAI_API_KEY, b: process.env.MEAI_API_KEY };
+  process.env.EDITCOREAI_MEAI_API_KEY = "sk-del-entorno";
+  process.env.MEAI_API_KEY = "sk-del-entorno";
+  try {
+    const sinRuta = ensureVisionRoute({
+      model: "editcore-nexus-v5",
+      images: [{ dataUrl: tinyPng }],
+    });
+    assert.equal(sinRuta.routed, false);
+    assert.equal(sinRuta.reason, "no-vision-candidate");
+  } finally {
+    if (previas.a === undefined) delete process.env.EDITCOREAI_MEAI_API_KEY; else process.env.EDITCOREAI_MEAI_API_KEY = previas.a;
+    if (previas.b === undefined) delete process.env.MEAI_API_KEY; else process.env.MEAI_API_KEY = previas.b;
+  }
 }
 
 {

@@ -144,21 +144,14 @@ function ensureVisionRoute({ model, images, candidates = [] } = {}) {
   if (modelSupportsVision(model)) {
     return { model, images: normalized, routed: false, reason: "already-vision" };
   }
-  let pick = pickVisionModelCandidate(candidates, model);
-  if (!pick) {
-    try {
-      const { resolveMeaiEnvKey, MEAI_BASE_URL } = require("./meai-single-key");
-      const meaiKey = resolveMeaiEnvKey();
-      if (meaiKey) {
-        pick = {
-          model: "glm-5.2",
-          apiKey: meaiKey,
-          baseUrl: MEAI_BASE_URL,
-          providerKey: "meai",
-        };
-      }
-    } catch { /* ignore */ }
-  }
+  // [CIERRE DE RESURRECCIÓN — FASE 4, 2026-12-16] El candidato
+  // de visión sale SOLO de los candidatos explícitos que el
+  // llamador pasa (los perfiles guardados en la bóveda). Ya no
+  // se fabrica un candidato glm-5.2 con la llave del entorno:
+  // sin candidato explícito no hay ruta, y el turno lo declara
+  // con reason "no-vision-candidate". (La excepción de visión
+  // de Nexus vive en el adaptador protegido y no se toca.)
+  const pick = pickVisionModelCandidate(candidates, model);
   if (pick?.model) {
     return {
       model: String(pick.model),

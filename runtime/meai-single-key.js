@@ -50,8 +50,13 @@ function pickMeaiKey(provider = {}, profiles = []) {
   if (keyOf(provider.apiKey)) return keyOf(provider.apiKey);
   const active = meai.find((p) => ACTIVE_STATUSES.has(p.status));
   if (active || meai[0]) return keyOf((active || meai[0]).apiKey);
-  const envKey = resolveMeaiEnvKey();
-  if (envKey) return envKey;
+  // [CIERRE DE RESURRECCIÓN — FASE 4, 2026-12-16] Sin llave en
+  // el proveedor ni en los perfiles NO se resucita ninguna
+  // desde el entorno ni desde archivos .env: la llave entra
+  // solo por el estado guardado (la bóveda que el usuario
+  // configuró). resolveMeaiEnvKey sigue existiendo para la
+  // excepción de visión de Nexus en el adaptador protegido,
+  // que es diseño del dueño y no se toca.
   return "";
 }
 

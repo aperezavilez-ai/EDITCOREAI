@@ -1662,6 +1662,11 @@ function createWindow(options = {}) {
                       detalle: { valor: violacion.valor, max: violacion.max },
                     });
                   }
+                  // [FASE 4] La app lleva 30 s abierta: cuenta
+                  // como semana activa. La señal es anónima y
+                  // deduplicada por semana ISO dentro del
+                  // módulo, bajo el mismo opt-in.
+                  fr.registrarActividadSemanal?.();
                 }
               } catch { /* reportar nunca tumba la app */ }
             } catch { /* medir nunca tumba la app */ }

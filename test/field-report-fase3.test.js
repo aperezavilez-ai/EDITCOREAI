@@ -192,6 +192,38 @@ test("los handlers de chat reportan el fallo que escapa antes del proveedor (pre
   assert.equal(invocaciones.length, 2);
 });
 
+test("actividad semanal: una señal por semana ISO, deduplicada y bajo el mismo opt-in", () => {
+  const dir = tmpDir();
+  const r = createFieldReporter({ dir, version: "5.7.0", cloud: CLOUD, fetchImpl: fetchOk([]) });
+  // Sin opt-in no se registra nada.
+  assert.equal(r.registrarActividadSemanal(new Date(2026, 11, 16)), false);
+  assert.equal(r.leerCola().length, 0);
+  r.setOptIn(true);
+  // Miércoles 2026-12-16: semana ISO 51 de 2026.
+  assert.equal(r.registrarActividadSemanal(new Date(2026, 11, 16)), true);
+  const cola = r.leerCola();
+  assert.equal(cola.length, 1);
+  assert.equal(cola[0].tipo, "actividad_semanal");
+  assert.equal(cola[0].codigo, "uso");
+  assert.deepEqual(cola[0].detalle, { anio: 2026, semana: 51 });
+  // La misma semana no duplica, aunque sea otro día.
+  assert.equal(r.registrarActividadSemanal(new Date(2026, 11, 18)), false);
+  assert.equal(r.leerCola().length, 1);
+  // La semana siguiente sí registra.
+  assert.equal(r.registrarActividadSemanal(new Date(2026, 11, 21)), true);
+  assert.equal(r.leerCola().length, 2);
+  // Apagar y prender el interruptor NO borra la marca de la
+  // semana (la preferencia conserva el resto de sus claves).
+  r.setOptIn(false);
+  r.setOptIn(true);
+  assert.equal(r.registrarActividadSemanal(new Date(2026, 11, 22)), false);
+});
+
+test("main registra la actividad semanal junto a la evaluación de presupuestos", () => {
+  const mainSrc = fs.readFileSync(path.join(__dirname, "..", "main.js"), "utf8");
+  assert.match(mainSrc, /fr\.registrarActividadSemanal\?\.\(\)/);
+});
+
 test("el pre-vuelo de creditos que DEVUELVE el fallo tambien lo reporta (sin lanzar)", () => {
   const mainSrc = fs.readFileSync(path.join(__dirname, "..", "main.js"), "utf8");
   // El ayudante existe y excluye los estados de cuenta.

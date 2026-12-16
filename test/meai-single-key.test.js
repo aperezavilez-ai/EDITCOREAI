@@ -23,6 +23,27 @@ test("todos los modelos ME AI usan la clave de claude-sonnet-4.6", () => {
   assert.ok(state["editcore-provider-profiles"].every((p) => p.apiKey === "sk-buena"));
 });
 
+test("pickMeaiKey ya no resucita la llave desde el entorno ni desde .env", () => {
+  // [CIERRE DE RESURRECCIÓN — FASE 4] Con el entorno cargado a
+  // propósito, sin llave en el proveedor ni en los perfiles el
+  // resultado es vacío: la llave entra solo por el estado
+  // guardado que el usuario configuró.
+  const previas = { a: process.env.EDITCOREAI_MEAI_API_KEY, b: process.env.MEAI_API_KEY };
+  process.env.EDITCOREAI_MEAI_API_KEY = "sk-del-entorno";
+  process.env.MEAI_API_KEY = "sk-del-entorno";
+  try {
+    assert.equal(pickMeaiKey({}, []), "");
+    assert.equal(pickMeaiKey({ apiKey: "" }, [{ providerKey: "otro", apiKey: "sk-ajena", status: "active" }]), "");
+    // Y con llave en los perfiles, esa manda (no la del entorno).
+    assert.equal(pickMeaiKey({}, [
+      { providerKey: "meai", model: "glm-5.2", apiKey: "sk-guardada", status: "active" },
+    ]), "sk-guardada");
+  } finally {
+    if (previas.a === undefined) delete process.env.EDITCOREAI_MEAI_API_KEY; else process.env.EDITCOREAI_MEAI_API_KEY = previas.a;
+    if (previas.b === undefined) delete process.env.MEAI_API_KEY; else process.env.MEAI_API_KEY = previas.b;
+  }
+});
+
 test("tras unificar, la clave del panel manda (el admin puede cambiarla)", () => {
   assert.equal(pickMeaiKey({ apiKey: "sk-nueva", singleKey: true }, [
     { providerKey: "meai", model: "claude-sonnet-4.6", apiKey: "sk-buena", status: "active" },

@@ -40,7 +40,7 @@ const PREFS_NAME = "field-report.json";
 const MAX_QUEUE_BYTES = 200_000;
 const MAX_POR_ENVIO = 100;
 
-const TIPOS = new Set(["crash", "renderer_caido", "turno_fallido", "presupuesto_excedido"]);
+const TIPOS = new Set(["crash", "renderer_caido", "turno_fallido", "presupuesto_excedido", "actividad_semanal"]);
 const SUPERFICIES = new Set(["main", "renderer", "kernel", "nube"]);
 
 // Código corto y seguro: letras, dígitos, punto, guion y
@@ -84,20 +84,27 @@ function createFieldReporter(options = {}) {
   const queuePath = dir ? path.join(dir, QUEUE_NAME) : "";
   const prefsPath = dir ? path.join(dir, PREFS_NAME) : "";
 
-  function getOptIn() {
+  function leerPrefs() {
     try {
       const data = JSON.parse(fs.readFileSync(prefsPath, "utf8"));
-      return data && data.optIn === true;
+      return data && typeof data === "object" ? data : {};
     } catch {
-      return false;
+      return {};
     }
+  }
+
+  function getOptIn() {
+    return leerPrefs().optIn === true;
   }
 
   function setOptIn(valor) {
     const activo = valor === true;
     try {
       fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(prefsPath, JSON.stringify({ optIn: activo }), "utf8");
+      // Se conserva el resto de la preferencia (p. ej. la
+      // última semana de actividad registrada): este archivo
+      // es del módulo, no solo del interruptor.
+      fs.writeFileSync(prefsPath, JSON.stringify({ ...leerPrefs(), optIn: activo }), "utf8");
     } catch { /* la preferencia que no se pudo guardar no tumba la app */ }
     if (!activo) {
       // Opt-out: la cola pendiente se borra. Lo que no se va
@@ -198,7 +205,44 @@ function createFieldReporter(options = {}) {
     }
   }
 
-  return { getOptIn, setOptIn, report, flush, leerCola, queuePath, prefsPath };
+  // [FASE 4] Actividad semanal anónima: UNA señal por semana
+  // ISO y por instalación — «esta instalación estuvo activa
+  // esta semana» — sin cuenta, sin identificador y sin
+  // contenido: solo el año y el número de semana, para que el
+  // panel de campo pueda contar instalaciones activas por
+  // semana (el criterio de la Fase 4). Viaja bajo el MISMO
+  // opt-in que los fallos: sin opt-in no se registra nada.
+  // La deduplicación vive en la preferencia del módulo
+  // (ultimaActividad: "AAAA-Wss") y sobrevive a reinicios.
+  function semanaIso(fecha) {
+    const d = new Date(Date.UTC(fecha.getFullYear(), fecha.getMonth(), fecha.getDate()));
+    const dia = d.getUTCDay() || 7; // lunes=1 … domingo=7
+    d.setUTCDate(d.getUTCDate() + 4 - dia); // jueves de esta semana
+    const anio = d.getUTCFullYear();
+    const inicioAnio = new Date(Date.UTC(anio, 0, 1));
+    const semana = Math.ceil(((d - inicioAnio) / 86_400_000 + 1) / 7);
+    return { anio, semana };
+  }
+
+  function registrarActividadSemanal(ahora = new Date()) {
+    try {
+      if (!getOptIn()) return false;
+      const { anio, semana } = semanaIso(ahora);
+      const marca = `${anio}-W${String(semana).padStart(2, "0")}`;
+      if (leerPrefs().ultimaActividad === marca) return false;
+      const ok = report("actividad_semanal", { superficie: "main", codigo: "uso", detalle: { anio, semana } });
+      if (!ok) return false;
+      try {
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(prefsPath, JSON.stringify({ ...leerPrefs(), ultimaActividad: marca }), "utf8");
+      } catch { /* si no se pudo guardar la marca, la semana que viene se reintenta */ }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  return { getOptIn, setOptIn, report, flush, leerCola, registrarActividadSemanal, queuePath, prefsPath };
 }
 
 // Singleton perezoso para main, mismo patrón que el Punto 1.
