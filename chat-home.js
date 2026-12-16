@@ -147,7 +147,8 @@
 
     const headings = document.querySelectorAll(".ec-settings-section-heading");
     if (headings[0]) headings[0].textContent = dict.categoriesHeading;
-    if (headings[1]) headings[1].textContent = dict.projectsHeading;
+    const projHeadingLabel = document.querySelector("#settingsProjectsToggle .ec-proj-heading-label");
+    if (projHeadingLabel) projHeadingLabel.textContent = dict.projectsHeading;
     $("settingsSearchInput")?.setAttribute("placeholder", dict.searchSettings);
 
     const navMap = {
@@ -164,27 +165,28 @@
       if (el) el.textContent = text;
     });
 
-    const groupCards = document.querySelectorAll("#settingsPaneGeneral .ec-settings-group-card");
-    if (groupCards[0]) {
-      const h4 = groupCards[0].querySelector("h4");
-      const p = groupCards[0].querySelector("p");
-      if (h4) h4.textContent = dict.langCardTitle;
-      if (p) p.textContent = dict.langCardDesc;
-    }
-    if (groupCards[1]) {
-      const h4 = groupCards[1].querySelector("h4");
-      const p = groupCards[1].querySelector("p");
-      if (h4) h4.textContent = dict.indexCardTitle;
-      if (p) p.textContent = dict.indexCardDesc;
-    }
-    if (groupCards[2]) {
-      const h4 = groupCards[2].querySelector("h4");
-      const p = groupCards[2].querySelector("p");
-      if (h4) h4.textContent = dict.permCardTitle;
-      if (p) p.textContent = dict.permCardDesc;
-      const permBtns = groupCards[2].querySelectorAll(".ec-seg-btn");
+    // Las tarjetas se etiquetan por su control, NUNCA por posición:
+    // el etiquetado por índice rebautizó la tarjeta de reportes de
+    // la v5.6.0 como «Indexación» en cuanto entró una tarjeta nueva.
+    const paneGeneral = document.querySelector("#settingsPaneGeneral");
+    const cardOf = (selector) => {
+      const ctrl = paneGeneral ? paneGeneral.querySelector(selector) : null;
+      return ctrl ? ctrl.closest(".ec-settings-group-card") : null;
+    };
+    const setCardText = (card, title, desc) => {
+      if (!card) return;
+      const h4 = card.querySelector("h4");
+      const p = card.querySelector("p");
+      if (h4) h4.textContent = title;
+      if (p) p.textContent = desc;
+    };
+    setCardText(cardOf("#settingsLangSelect"), dict.langCardTitle, dict.langCardDesc);
+    setCardText(cardOf("#settingsDeepIndexToggle"), dict.indexCardTitle, dict.indexCardDesc);
+    const permCard = $("chatHomeSettingsPerms");
+    setCardText(permCard, dict.permCardTitle, dict.permCardDesc);
+    if (permCard) {
       // v4.9.2: queda un solo botón (acceso completo); la etiqueta va por atributo, no por posición.
-      const fullPermBtn = groupCards[2].querySelector('[data-ch-perm="full"]');
+      const fullPermBtn = permCard.querySelector('[data-ch-perm="full"]');
       if (fullPermBtn) fullPermBtn.textContent = dict.permFull;
     }
 
@@ -1503,6 +1505,14 @@
     showSettingsPanel(panel);
     sheet.classList.add("is-open");
     sheet.setAttribute("aria-hidden", "false");
+    // PROYECTOS nace cerrado en cada apertura del panel.
+    const projListOnOpen = $("settingsProjectsList");
+    const projToggleOnOpen = $("settingsProjectsToggle");
+    if (projListOnOpen) projListOnOpen.hidden = true;
+    if (projToggleOnOpen) {
+      projToggleOnOpen.setAttribute("aria-expanded", "false");
+      projToggleOnOpen.classList.remove("is-open");
+    }
     refreshCreditsAndProfileUI();
   }
 
@@ -3068,6 +3078,20 @@
       fieldReportToggle.addEventListener("change", async (ev) => {
         try { await window.editcoreFieldReport.setOptIn(ev.target.checked === true); }
         catch { /* la preferencia se re-lee al abrir Configuración */ }
+      });
+    }
+
+    // PROYECTOS desplegable: la lista nace cerrada y, abierta, se
+    // desplaza dentro de su propia caja con tope de altura; nunca
+    // empuja ni tapa las categorías del panel.
+    const projToggle = $("settingsProjectsToggle");
+    const projList = $("settingsProjectsList");
+    if (projToggle && projList) {
+      projToggle.addEventListener("click", () => {
+        const open = projList.hidden;
+        projList.hidden = !open;
+        projToggle.setAttribute("aria-expanded", open ? "true" : "false");
+        projToggle.classList.toggle("is-open", open);
       });
     }
 

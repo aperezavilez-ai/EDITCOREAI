@@ -175,8 +175,11 @@
             </button>
           </nav>
 
-          <div class="ec-settings-section-heading">PROYECTOS</div>
-          <div class="ec-settings-projects-box" id="settingsProjectsList">
+          <button type="button" class="ec-settings-section-toggle" id="settingsProjectsToggle" aria-expanded="false" aria-controls="settingsProjectsList">
+            <span class="ec-proj-heading-label">PROYECTOS</span>
+            <span class="ec-settings-section-chevron" aria-hidden="true">▸</span>
+          </button>
+          <div class="ec-settings-projects-box" id="settingsProjectsList" hidden>
             <div class="ec-settings-project-row is-active">
               <span class="ec-proj-icon">📁</span>
               <span class="ec-proj-name" id="settingsCurrentProjectName">EDITCOREAI</span>

@@ -5904,7 +5904,38 @@ body.welcome-open .app-statusbar {
   flex-direction: column;
   gap: 2px;
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
+}
+
+/* Encabezado desplegable de PROYECTOS: mismo aspecto que los
+   encabezados de sección, pero es un botón que abre y cierra
+   la lista sin mover el resto del panel. */
+.ec-settings-section-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  box-sizing: border-box;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--ec-text-muted);
+  padding: 4px 8px 0;
+  text-transform: uppercase;
+  font-family: inherit;
+}
+
+.ec-settings-section-chevron {
+  font-size: 9px;
+  transition: transform 0.15s;
+}
+
+.ec-settings-section-toggle.is-open .ec-settings-section-chevron {
+  transform: rotate(90deg);
 }
 
 .ec-settings-nav-item {
@@ -5963,6 +5994,14 @@ body.welcome-open .app-statusbar {
   border-radius: 8px;
   padding: 6px 10px;
   margin-bottom: 6px;
+  /* La lista se desplaza dentro de su caja con tope: jamás
+     crece sin límite ni tapa las categorías. */
+  max-height: 168px;
+  overflow-y: auto;
+}
+
+.ec-settings-projects-box[hidden] {
+  display: none;
 }
 
 .ec-settings-project-row {
@@ -5971,6 +6010,7 @@ body.welcome-open .app-statusbar {
   gap: 8px;
   font-size: 12px;
   font-weight: 500;
+  padding: 3px 0;
 }
 
 .ec-proj-icon { font-size: 14px; }
