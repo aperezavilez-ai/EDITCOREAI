@@ -192,6 +192,26 @@ test("los handlers de chat reportan el fallo que escapa antes del proveedor (pre
   assert.equal(invocaciones.length, 2);
 });
 
+test("el pre-vuelo de creditos que DEVUELVE el fallo tambien lo reporta (sin lanzar)", () => {
+  const mainSrc = fs.readFileSync(path.join(__dirname, "..", "main.js"), "utf8");
+  // El ayudante existe y excluye los estados de cuenta.
+  assert.match(mainSrc, /function reportarPreVueloFallido\(access\)/);
+  const ayudante = mainSrc.match(/function reportarPreVueloFallido\(access\) \{[\s\S]*?\n\}/);
+  assert.ok(ayudante, "el ayudante de pre-vuelo debe existir");
+  assert.match(ayudante[0], /"turno_fallido"/);
+  assert.match(ayudante[0], /CODIGOS_ESTADO_CUENTA/);
+  const estados = mainSrc.match(/CODIGOS_ESTADO_CUENTA = new Set\(\[([^\]]*)\]\)/);
+  assert.ok(estados, "el conjunto de estados de cuenta debe existir");
+  assert.match(estados[1], /NO_SESSION/);
+  assert.match(estados[1], /OUT_OF_CREDITS/);
+  assert.match(estados[1], /ACCOUNT_SUSPENDED/);
+  // Invocado en los retornos tempranos de AMBOS handlers
+  // (editcore:chat y agent:run), que es donde el fallo del
+  // 2026-12-16 se escapó sin tocar ningún catch.
+  const invocaciones = mainSrc.match(/reportarPreVueloFallido\(access\);/g) || [];
+  assert.equal(invocaciones.length, 2);
+});
+
 test("provider.js avisa el turno fallido al sumidero y no avisa el viraje AGENT_STEER", async () => {
   const provider = require("../runtime/tools/provider");
   const avisos = [];

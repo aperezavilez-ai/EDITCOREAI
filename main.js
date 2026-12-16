@@ -458,6 +458,23 @@ function reportarTurnoFallidoMain(error) {
   } catch { /* reportar nunca tumba el turno */ }
 }
 
+// [FASE 3 · PUNTO 2] El pre-vuelo de créditos DEVUELVE los fallos,
+// no los lanza: checkCanRun() traga el error de red (su catch
+// interno) y el handler retorna licenseBlockedRunResult sin pasar
+// por ningún catch — el caso real del 2026-12-16 que la v5.6.2 no
+// cubrió (la cola quedó vacía: el evento jamás se encoló). Los
+// fallos reales (NETWORK, SERVER…) se reportan en ese retorno; los
+// estados de cuenta (sin sesión, sin créditos, suspendida) NO son
+// fallos de la app y no se reportan.
+const CODIGOS_ESTADO_CUENTA = new Set(["NO_SESSION", "OUT_OF_CREDITS", "ACCOUNT_SUSPENDED"]);
+function reportarPreVueloFallido(access) {
+  try {
+    if (!access || access.ok) return;
+    if (CODIGOS_ESTADO_CUENTA.has(String(access.code || ""))) return;
+    fieldReport()?.report("turno_fallido", { superficie: "main", codigo: codigoDeError(access) });
+  } catch { /* reportar nunca tumba el turno */ }
+}
+
 function migrateLegacyUserData() {
   if (hasUserLock(readSecureState())) return;
   const targetRoot = app.getPath("userData");
@@ -2032,7 +2049,7 @@ ipcMain.handle("editcore:chat", async (_event, input = {}) => {
   if (!isCustomOrDirect && (chatApiKey === CLOUD_SESSION_KEY || providerKey === CLOUD_PROVIDER_KEY)) {
     const { creditLedger } = require("./runtime/credit-ledger");
     const access = await creditLedger.checkCanRun();
-    if (!access.ok) return licenseBlockedRunResult(_event, access);
+    if (!access.ok) { reportarPreVueloFallido(access); return licenseBlockedRunResult(_event, access); }
     require("./runtime/platform-defaults").setAdminInfra(access.role === "admin" && chatApiKey !== CLOUD_SESSION_KEY);
     const { authManager } = require("./runtime/auth-manager");
     const token = await authManager.getAccessToken();
@@ -7797,7 +7814,7 @@ ipcMain.handle("agent:run", async (event, input = {}) => {
   const { setAdminInfra } = require("./runtime/platform-defaults");
   const access = await creditLedger.checkCanRun();
   if (access.role !== "admin" || apiKey === CLOUD_SESSION_KEY) {
-    if (!access.ok) return licenseBlockedRunResult(event, access);
+    if (!access.ok) { reportarPreVueloFallido(access); return licenseBlockedRunResult(event, access); }
     setAdminInfra(access.role === "admin" && apiKey !== CLOUD_SESSION_KEY);
     const { authManager } = require("./runtime/auth-manager");
     const token = await authManager.getAccessToken();
