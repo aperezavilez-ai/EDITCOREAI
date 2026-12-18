@@ -273,7 +273,12 @@ const {
   registerMcpServer,
   removeMcpServer,
   mcpStatusWithTools,
+  registerGlobalMcpServer,
+  removeGlobalMcpServer,
+  setGlobalMcpServerEnabled,
+  listGlobalMcpServers,
 } = require("./runtime/mcp-registry");
+const { MCP_CATALOG } = require("./runtime/mcp-catalog");
 const { readPrivacyMode, setPrivacyMode, assertCloudAllowed } = require("./runtime/privacy-mode");
 const {
   readTerminalPolicy,
@@ -8421,6 +8426,56 @@ ipcMain.handle("mcp:register", (_event, input = {}) => {
 ipcMain.handle("mcp:remove", (_event, input = {}) => {
   const root = assertWritableProjectRoot(String(input.projectRoot || "").trim());
   return removeMcpServer(root, input.id || input.name || "");
+});
+
+// Panel de Conectores MCP: catalogo curado + registro GLOBAL del
+// usuario (userData/mcp.json). Las llaves de los servidores
+// (env/headers) se guardan en esa config local y jamas regresan
+// al renderer: el estado solo declara si el servidor tiene llaves.
+ipcMain.handle("mcp:catalog", () => ({ ok: true, entries: MCP_CATALOG }));
+
+ipcMain.handle("mcp:global-status", async () => {
+  const userDataPath = app.getPath("userData");
+  const listed = listGlobalMcpServers(userDataPath);
+  let tools = [];
+  try {
+    const { listTools } = require("./runtime/mcp-bridge");
+    const res = await listTools("", { userDataPath, scope: "global" });
+    tools = Array.isArray(res.tools) ? res.tools : [];
+  } catch { /* el panel muestra los servidores aunque un tools/list falle */ }
+  const porServidor = new Map();
+  for (const t of tools) {
+    if (!t || !t.live) continue;
+    porServidor.set(t.serverId, (porServidor.get(t.serverId) || 0) + 1);
+  }
+  return {
+    ...listed,
+    servers: listed.servers.map((s) => ({ ...s, toolsLive: porServidor.get(s.id) || 0 })),
+  };
+});
+
+ipcMain.handle("mcp:global-register", (_event, input = {}) => {
+  try {
+    return { ok: true, ...registerGlobalMcpServer(app.getPath("userData"), input) };
+  } catch (error) {
+    return { ok: false, error: String(error?.message || error) };
+  }
+});
+
+ipcMain.handle("mcp:global-remove", (_event, input = {}) => {
+  try {
+    return removeGlobalMcpServer(app.getPath("userData"), input.id || input.name || "");
+  } catch (error) {
+    return { ok: false, error: String(error?.message || error) };
+  }
+});
+
+ipcMain.handle("mcp:global-set-enabled", (_event, input = {}) => {
+  try {
+    return setGlobalMcpServerEnabled(app.getPath("userData"), input.id || input.name || "", input.enabled === true);
+  } catch (error) {
+    return { ok: false, error: String(error?.message || error) };
+  }
 });
 
 ipcMain.handle("privacy:get", () => readPrivacyMode(readSecureState()));

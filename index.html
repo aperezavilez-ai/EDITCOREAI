@@ -1338,6 +1338,54 @@
               <div class="conn-error-detail" data-service="youtube" style="display:none;color:#e55;font-size:0.8em;margin-top:4px;padding:4px 8px;background:rgba(255,80,80,0.08);border-radius:4px;word-break:break-word;"></div>
             </div>
 
+            <div class="conn-section" id="mcpPanelSection">
+              <div class="conn-section-title">Conectores MCP — herramientas externas <span class="conn-status" id="mcpPanelStatus">sin cargar</span></div>
+              <p style="font-size: 0.85em; opacity: 0.85; margin: 6px 0 10px; line-height: 1.4;">Conecta servidores MCP (el estándar abierto de herramientas para agentes) y el agente gana sus herramientas: archivos, memoria, búsqueda web, GitHub y cualquier servidor MCP que exista. Los conectores son tuyos y valen en todos tus proyectos; los procesos solo arrancan cuando el agente usa una herramienta, y las llaves que pegues viven solo en tu computadora.</p>
+              <div style="font-size:0.85em;font-weight:600;margin:8px 0 4px;">Mis conectores</div>
+              <div id="mcpConnectedList"><p style="font-size:0.82em;opacity:0.7;">Cargando…</p></div>
+              <div style="font-size:0.85em;font-weight:600;margin:12px 0 4px;">Catálogo</div>
+              <div id="mcpCatalogList" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(220px, 1fr));gap:8px;"><p style="font-size:0.82em;opacity:0.7;">Cargando…</p></div>
+              <div style="font-size:0.85em;font-weight:600;margin:12px 0 4px;">Servidor personalizado</div>
+              <p style="font-size: 0.82em; opacity: 0.75; margin: 2px 0 8px; line-height: 1.4;">¿El conector que buscas no está en el catálogo? Pega los datos de cualquier servidor MCP publicado y queda conectado igual.</p>
+              <div class="conn-grid">
+                <div class="conn-field">
+                  <span>Nombre</span>
+                  <input id="mcpCustomName" placeholder="Mi servidor" />
+                </div>
+                <div class="conn-field">
+                  <span>Transporte</span>
+                  <select id="mcpCustomTransport">
+                    <option value="stdio">Local (stdio)</option>
+                    <option value="http">Remoto (HTTP)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="conn-grid" style="margin-top:6px;">
+                <div class="conn-field">
+                  <span>Comando (local: node, npx o npm)</span>
+                  <input id="mcpCustomCommand" placeholder="npx" />
+                </div>
+                <div class="conn-field">
+                  <span>Argumentos (separados por espacios)</span>
+                  <input id="mcpCustomArgs" placeholder="-y @modelcontextprotocol/server-memory" />
+                </div>
+              </div>
+              <div class="conn-grid" style="margin-top:6px;">
+                <div class="conn-field">
+                  <span>URL (remoto)</span>
+                  <input id="mcpCustomUrl" placeholder="https://…/mcp" />
+                </div>
+                <div class="conn-field">
+                  <span>Variables de entorno (una por línea: CLAVE=valor)</span>
+                  <input id="mcpCustomEnv" placeholder="API_KEY=…" />
+                </div>
+              </div>
+              <div style="display:flex;justify-content:flex-end;margin-top:8px;">
+                <button type="button" id="mcpCustomAddBtn" class="conn-connect-btn">Añadir servidor →</button>
+              </div>
+              <div class="conn-error-detail" id="mcpPanelError" style="display:none;color:#e55;font-size:0.8em;margin-top:4px;padding:4px 8px;background:rgba(255,80,80,0.08);border-radius:4px;word-break:break-word;"></div>
+            </div>
+
             <div class="conn-add-drawer" style="margin-top:12px;padding-top:12px;border-top:1px solid rgba(255,255,255,0.08);">
               <div style="display:flex;justify-content:space-between;align-items:center;">
                 <span style="font-size:0.85em;font-weight:600;color:var(--text-muted, #aaa);">Más Integraciones</span>

@@ -50,17 +50,19 @@ function readJsonIfExists(file) {
   }
 }
 
-function readMcpConfig(projectRoot, { userDataPath = "" } = {}) {
-  const projectFile = path.join(String(projectRoot || ""), ".editcore", "mcp.json");
-  const projectAlt = path.join(String(projectRoot || ""), "mcp.json");
-  const projectConfig = readJsonIfExists(projectFile) || readJsonIfExists(projectAlt);
-  if (projectConfig) {
-    return {
-      file: fs.existsSync(projectFile) ? projectFile : projectAlt,
-      config: projectConfig,
-      scope: "project",
-      auto: false,
-    };
+function readMcpConfig(projectRoot, { userDataPath = "", scope = "" } = {}) {
+  if (scope !== "global") {
+    const projectFile = path.join(String(projectRoot || ""), ".editcore", "mcp.json");
+    const projectAlt = path.join(String(projectRoot || ""), "mcp.json");
+    const projectConfig = readJsonIfExists(projectFile) || readJsonIfExists(projectAlt);
+    if (projectConfig) {
+      return {
+        file: fs.existsSync(projectFile) ? projectFile : projectAlt,
+        config: projectConfig,
+        scope: "project",
+        auto: false,
+      };
+    }
   }
 
   const global = ensureGlobalMcpConfig(userDataPath);
@@ -86,6 +88,7 @@ function normalizeServers(config, projectRoot) {
       url: String(item?.url || "").trim(),
       headers: item?.headers && typeof item.headers === "object" ? item.headers : {},
       env: item?.env && typeof item.env === "object" ? item.env : {},
+      enabled: item?.enabled !== false,
       allowedTools: Array.isArray(item?.allowedTools) ? item.allowedTools.map(String) : [],
     }))
     .filter((item) => item.id)
@@ -94,7 +97,8 @@ function normalizeServers(config, projectRoot) {
       const stdioOk = item.transport === "stdio" && isSafeCommand(item.command, projectRoot);
       return {
         ...item,
-        runnable: httpOk || stdioOk,
+        disabled: item.enabled === false,
+        runnable: item.enabled !== false && (httpOk || stdioOk),
       };
     });
 }
@@ -148,6 +152,7 @@ async function listTools(projectRoot, options = {}) {
   const tools = [];
   const errors = [];
   for (const server of listed.servers) {
+    if (server.disabled) continue;
     if (!server.runnable) {
       const declared = (server.allowedTools.length ? server.allowedTools : []).map((name) => ({
         serverId: server.id,
@@ -231,6 +236,9 @@ async function invokeTool(projectRoot, input = {}, options = {}) {
   if (!server) {
     return { ok: false, available: true, message: `Servidor MCP desconocido: ${serverId}` };
   }
+  if (server.disabled) {
+    return { ok: false, available: true, message: `Servidor MCP desactivado: ${serverId}. Activalo en Conexiones.` };
+  }
   if (!toolAllowed(server, toolName)) {
     return { ok: false, available: true, message: `Tool ${toolName} no esta en allowedTools de ${serverId}.` };
   }
@@ -302,6 +310,7 @@ async function invokeTool(projectRoot, input = {}, options = {}) {
 module.exports = {
   readMcpConfig,
   ensureGlobalMcpConfig,
+  normalizeServers,
   listConfiguredServers,
   listTools,
   invokeTool,

@@ -1118,6 +1118,8 @@ function loadConnections() {
   setupAddConnectionDrawer();
   renderConnectionStatus();
   renderSocialConnectionStatus().catch(() => {});
+  setupMcpPanel();
+  renderMcpPanel().catch(() => {});
 }
 
 function setupAddConnectionDrawer() {
@@ -1399,6 +1401,189 @@ async function openConnections() {
 
 function closeConnections() {
   $("connectionsDialog").close();
+}
+
+// ── Conectores MCP (panel) ────────────────────────────────────
+// El motor MCP (runtime/mcp-bridge.js) ya existia: lo que faltaba
+// era esta cara. Los conectores viven en la config global del
+// usuario (userData/mcp.json) y el panel jamas recibe las llaves:
+// el estado solo declara si un servidor tiene llaves guardadas.
+let __mcpCatalogCache = null;
+
+function mcpEsc(valor) {
+  return String(valor ?? "").replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[c]));
+}
+
+function pintarMcpError(mensaje) {
+  const el = $("mcpPanelError");
+  if (!el) return;
+  el.textContent = mensaje || "";
+  el.style.display = mensaje ? "block" : "none";
+}
+
+async function renderMcpPanel() {
+  const lista = $("mcpConnectedList");
+  const catalogo = $("mcpCatalogList");
+  const estado = $("mcpPanelStatus");
+  if (!lista || !catalogo || !window.editcoreAgent?.mcpGlobalStatus) return;
+  try {
+    if (!__mcpCatalogCache) {
+      const cat = await window.editcoreAgent.mcpCatalog().catch(() => null);
+      __mcpCatalogCache = Array.isArray(cat?.entries) ? cat.entries : [];
+    }
+    const st = await window.editcoreAgent.mcpGlobalStatus().catch(() => null);
+    const servers = Array.isArray(st?.servers) ? st.servers : [];
+    if (estado) {
+      estado.textContent = servers.length
+        ? `${servers.filter((s) => !s.disabled).length} activo(s) de ${servers.length}`
+        : "sin conectores";
+    }
+    if (!servers.length) {
+      lista.innerHTML = `<p style="font-size:0.82em;opacity:0.7;">Todavía no conectas ningún servidor MCP. Elige uno del catálogo o añade el tuyo abajo.</p>`;
+    } else {
+      lista.innerHTML = servers.map((s) => {
+        const badge = s.disabled
+          ? `<span class="conn-status">desactivado</span>`
+          : s.runnable
+            ? `<span class="conn-status connected">activo · ${s.toolsLive || 0} herramienta(s)</span>`
+            : `<span class="conn-status">no ejecutable</span>`;
+        const detalle = s.transport === "http" || s.transport === "sse"
+          ? mcpEsc(s.url)
+          : `${mcpEsc(s.command)} ${mcpEsc((s.args || []).join(" "))}`;
+        return `<div class="conn-section" style="margin-bottom:6px;">
+          <div class="conn-section-title">${mcpEsc(s.name)} ${badge}</div>
+          <p style="font-size:0.8em;opacity:0.75;margin:4px 0 6px;word-break:break-all;">${mcpEsc(s.transport)} · ${detalle}${s.hasSecrets ? " · con llaves guardadas" : ""}</p>
+          <div style="display:flex;gap:6px;justify-content:flex-end;">
+            <button type="button" class="btn-outline-teal" style="font-size:0.78em;padding:3px 10px;" data-mcp-toggle="${mcpEsc(s.id)}" data-mcp-enabled="${s.disabled ? "0" : "1"}">${s.disabled ? "Activar" : "Desactivar"}</button>
+            <button type="button" class="btn-outline-teal" style="font-size:0.78em;padding:3px 10px;" data-mcp-remove="${mcpEsc(s.id)}">Quitar</button>
+          </div>
+        </div>`;
+      }).join("");
+    }
+    const conectados = new Set(servers.map((s) => s.id));
+    catalogo.innerHTML = __mcpCatalogCache.map((e) => {
+      const ya = conectados.has(e.id);
+      const needs = (e.needs || []).map((n) => `
+        <div class="conn-field" style="margin-top:6px;">
+          <span>${mcpEsc(n.label)}</span>
+          <input data-mcp-need="${mcpEsc(e.id)}:${mcpEsc(n.key)}" type="${n.secret ? "password" : "text"}" placeholder="${mcpEsc(n.placeholder || "")}" ${ya ? "disabled" : ""} />
+        </div>`).join("");
+      return `<div class="conn-section" style="margin-bottom:0;">
+        <div class="conn-section-title" style="font-size:0.9em;">${mcpEsc(e.name)} <span class="conn-status">${mcpEsc(e.category)}</span></div>
+        <p style="font-size:0.8em;opacity:0.8;margin:4px 0 6px;line-height:1.35;">${mcpEsc(e.description)}</p>
+        ${needs}
+        <div style="display:flex;justify-content:flex-end;margin-top:6px;">
+          <button type="button" class="conn-connect-btn" data-mcp-connect="${mcpEsc(e.id)}" ${ya ? "disabled" : ""}>${ya ? "Conectado" : "Conectar →"}</button>
+        </div>
+      </div>`;
+    }).join("");
+    pintarMcpError("");
+  } catch (error) {
+    pintarMcpError(`No se pudo cargar el panel MCP: ${error?.message || error}`);
+  }
+}
+
+async function conectarMcpCatalogo(id) {
+  const entry = (__mcpCatalogCache || []).find((e) => e.id === id);
+  if (!entry) return;
+  const input = { id: entry.id, name: entry.name, transport: entry.transport };
+  if (entry.transport === "stdio") {
+    input.command = entry.command;
+    input.args = [...(entry.args || [])];
+    input.env = {};
+  } else {
+    input.url = entry.url;
+    input.headers = {};
+  }
+  for (const n of entry.needs || []) {
+    const campo = document.querySelector(`[data-mcp-need="${entry.id}:${n.key}"]`);
+    const valor = String(campo?.value || "").trim();
+    if (!valor) {
+      pintarMcpError(`Falta: ${n.label}.`);
+      campo?.focus();
+      return;
+    }
+    if (n.kind === "arg") input.args.push(valor);
+    else if (n.kind === "env") input.env[n.key] = valor;
+    else if (n.kind === "header") input.headers[n.key] = `${n.prefix || ""}${valor}`;
+  }
+  const r = await window.editcoreAgent.mcpGlobalRegister(input).catch((e) => ({ ok: false, error: e?.message || String(e) }));
+  if (!r?.ok) {
+    pintarMcpError(`No se pudo conectar ${entry.name}: ${r?.error || "error desconocido"}`);
+    return;
+  }
+  await renderMcpPanel();
+}
+
+async function enviarMcpPersonalizado() {
+  const nombre = String($("mcpCustomName")?.value || "").trim();
+  const transporte = String($("mcpCustomTransport")?.value || "stdio");
+  if (!nombre) {
+    pintarMcpError("Falta el nombre del servidor.");
+    $("mcpCustomName")?.focus();
+    return;
+  }
+  const input = { name: nombre, transport: transporte };
+  if (transporte === "stdio") {
+    input.command = String($("mcpCustomCommand")?.value || "").trim();
+    input.args = String($("mcpCustomArgs")?.value || "").trim().split(/\s+/).filter(Boolean);
+    input.env = {};
+    for (const linea of String($("mcpCustomEnv")?.value || "").split(/[;,]/)) {
+      const m = linea.trim().match(/^([^=]+)=(.*)$/);
+      if (m) input.env[m[1].trim()] = m[2].trim();
+    }
+    if (!input.command) {
+      pintarMcpError("Falta el comando (node, npx o npm).");
+      return;
+    }
+  } else {
+    input.url = String($("mcpCustomUrl")?.value || "").trim();
+    if (!/^https?:\/\//i.test(input.url)) {
+      pintarMcpError("Falta la URL http(s) del servidor remoto.");
+      return;
+    }
+  }
+  const r = await window.editcoreAgent.mcpGlobalRegister(input).catch((e) => ({ ok: false, error: e?.message || String(e) }));
+  if (!r?.ok) {
+    pintarMcpError(`No se pudo añadir el servidor: ${r?.error || "error desconocido"}`);
+    return;
+  }
+  for (const id of ["mcpCustomName", "mcpCustomCommand", "mcpCustomArgs", "mcpCustomUrl", "mcpCustomEnv"]) {
+    const campo = $(id);
+    if (campo) campo.value = "";
+  }
+  await renderMcpPanel();
+}
+
+function setupMcpPanel() {
+  const seccion = $("mcpPanelSection");
+  if (!seccion || seccion.__mcpReady) return;
+  seccion.__mcpReady = true;
+  seccion.addEventListener("click", async (ev) => {
+    const conectar = ev.target.closest("[data-mcp-connect]");
+    if (conectar) {
+      conectar.disabled = true;
+      await conectarMcpCatalogo(conectar.dataset.mcpConnect).catch(() => {});
+      return;
+    }
+    const toggle = ev.target.closest("[data-mcp-toggle]");
+    if (toggle) {
+      const activar = toggle.dataset.mcpEnabled !== "1";
+      const r = await window.editcoreAgent.mcpGlobalSetEnabled({ id: toggle.dataset.mcpToggle, enabled: activar }).catch((e) => ({ ok: false, error: e?.message || String(e) }));
+      if (!r?.ok) pintarMcpError(`No se pudo cambiar el estado: ${r?.error || "error desconocido"}`);
+      await renderMcpPanel();
+      return;
+    }
+    const quitar = ev.target.closest("[data-mcp-remove]");
+    if (quitar) {
+      const r = await window.editcoreAgent.mcpGlobalRemove({ id: quitar.dataset.mcpRemove }).catch((e) => ({ ok: false, error: e?.message || String(e) }));
+      if (!r?.ok) pintarMcpError(`No se pudo quitar el servidor: ${r?.error || "error desconocido"}`);
+      await renderMcpPanel();
+    }
+  });
+  $("mcpCustomAddBtn")?.addEventListener("click", () => { enviarMcpPersonalizado().catch(() => {}); });
 }
 
 // ── Conexiones sociales (Meta / TikTok / YouTube) ─────────────────────
