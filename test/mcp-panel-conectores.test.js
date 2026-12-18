@@ -60,7 +60,7 @@ test("1. catalogo integro: ids unicos y entradas ejecutables", () => {
     }
     assert.ok(e.icon, `${e.id}: trae logo`);
     assert.ok(["marca", "glifo"].includes(e.icon.tipo), `${e.id}: tipo de logo valido`);
-    assert.match(e.icon.color, /^#[0-9a-fA-F]{6}$/, `${e.id}: color de marca en hex`);
+    assert.ok(/^#[0-9a-fA-F]{6}$/.test(e.icon.color) || e.icon.color === "currentColor", `${e.id}: color de marca en hex o currentColor (marcas monocromas que siguen el tema)`);
     const cuerpo = e.icon.tipo === "marca" ? e.icon.path : e.icon.cuerpo;
     assert.ok(typeof cuerpo === "string" && cuerpo.length >= 100, `${e.id}: trazo del logo completo`);
     if (e.icon.tipo === "marca") {
@@ -205,4 +205,34 @@ test("9. segunda oleada del catalogo: paquetes verificados en npm", () => {
     assert.equal(e.transport, "stdio", `${id}: stdio por npx`);
     assert.ok(e.args.some((a) => a.includes("@") || a.includes("mcp")), `${id}: su paquete va en los argumentos`);
   }
+});
+
+test("10. tercera oleada: 34 conectores en 7 categorias", () => {
+  const { MCP_CATALOG } = require("../runtime/mcp-catalog");
+  assert.ok(MCP_CATALOG.length >= 34, `catalogo amplio (lleva ${MCP_CATALOG.length})`);
+  const categorias = new Set(MCP_CATALOG.map((e) => e.category));
+  for (const cat of ["Productividad", "Web", "Desarrollo", "Comunicación", "Datos", "Negocios", "Diseño"]) {
+    assert.ok(categorias.has(cat), `categoria presente: ${cat}`);
+  }
+  for (const id of ["stripe", "paypal", "shopify-dev", "hubspot", "supabase-mcp", "mongodb", "mysql", "notion", "airtable", "todoist", "obsidian", "perplexity", "everart", "figma", "cloudflare", "kubernetes", "azure", "twilio"]) {
+    const e = MCP_CATALOG.find((x) => x.id === id);
+    assert.ok(e, `esta en el catalogo: ${id}`);
+    assert.equal(e.transport, "stdio", `${id}: stdio por npx`);
+  }
+  const stripe = MCP_CATALOG.find((x) => x.id === "stripe");
+  assert.ok(stripe.needs.some((n) => n.kind === "arg" && n.prefix === "--api-key="), "Stripe pide su llave como argumento con prefijo");
+});
+
+test("11. filas compactas: conectado es un boton de estado y el detalle vive en el recuadro", () => {
+  const raiz = path.join(__dirname, "..");
+  const html = fs.readFileSync(path.join(raiz, "index.html"), "utf8");
+  const renderer = fs.readFileSync(path.join(raiz, "renderer.js"), "utf8");
+  assert.match(html, /id="mcpManageBlock"/, "el recuadro tiene su bloque de administrar");
+  assert.match(html, /id="mcpManageToggleBtn"/, "administrar incluye Activar/Desactivar");
+  assert.match(html, /id="mcpManageRemoveBtn"/, "administrar incluye Quitar");
+  assert.match(renderer, /function abrirMcpManage/, "el renderer abre el modo administrar");
+  assert.match(renderer, /data-mcp-manage/, "las filas conectadas abren el recuadro de administrar");
+  assert.match(renderer, />Conectado</, "la fila conectada muestra el boton de estado Conectado");
+  assert.match(renderer, /n\.prefix/, "los datos de tipo argumento honran su prefijo (--api-key=, --access-token=)");
+  assert.match(renderer, /categorias\.map/, "el catalogo se pinta agrupado por categoria");
 });

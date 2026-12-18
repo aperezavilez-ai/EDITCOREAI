@@ -1,6 +1,6 @@
 # EDITCOREAI — MANIFESTO DE AUTOCONOCIMIENTO
 
-Versión producto: **5.8.3**. Este archivo es la fuente de verdad que el agente debe leer (vía system prompt) para saber qué es EDITCOREAI, qué puede hacer y qué no debe re-escanear.
+Versión producto: **5.8.4**. Este archivo es la fuente de verdad que el agente debe leer (vía system prompt) para saber qué es EDITCOREAI, qué puede hacer y qué no debe re-escanear.
 
 ## Qué es
 IDE de escritorio Electron con agente embebido: chat, preview web, explorador, publicar (GitHub/Vercel/Supabase) y alimentación AI vía **ME AI**.
@@ -117,6 +117,11 @@ Visión: paste/drop imágenes + auto-route multimodal. Clone: tool `clone_web_pa
 - **Segundo hueco cazado en la prueba en vivo del Punto 2 (2026-12-16)**: con la v5.6.2 el turno sin internet tampoco dejó fila, y la sonda en la máquina de Luis lo discriminó — opt-in encendido y cola **vacía**: el evento jamás se encoló. Causa raíz: el pre-vuelo de créditos **devuelve** los fallos en vez de lanzarlos — `creditLedger.checkCanRun()` traga el error de red en su propio catch y el handler retorna `licenseBlockedRunResult` sin pasar por ningún catch ni gancho.
 - **Corrección de raíz**: ayudante `reportarPreVueloFallido(access)` en main.js, invocado en los retornos tempranos de **ambos** handlers (`editcore:chat` y `agent:run`). Reporta `turno_fallido` solo ante fallos reales (NETWORK, SERVER y demás códigos de error); los estados de cuenta (`NO_SESSION`, `OUT_OF_CREDITS`, `ACCOUNT_SUSPENDED`) no son fallos de la app y no se reportan. Con esto, las cuatro formas en que un turno puede morir quedan cubiertas: proveedor del kernel (sink), proveedor propio (`callProvider`), excepción que escapa del handler (catch, v5.6.2) y retorno del pre-vuelo (v5.6.3).
 - **Batería**: `test/field-report-fase3.test.js` suma el caso del pre-vuelo que devuelve (ayudante, conjunto de estados excluidos y las dos invocaciones exactas).
+
+## Novedad — Catálogo MCP de 34 y filas compactas (v5.8.4)
+- **El catálogo de Conectores MCP crece a 34, agrupado por categoría** (Productividad, Web, Desarrollo, Datos, Negocios, Comunicación, Diseño). Tercera oleada, cada paquete verificado en npm antes de entrar: Stripe, PayPal, Shopify (dev), HubSpot, Supabase (MCP), MongoDB, MySQL, Notion, Airtable, Todoist, Obsidian, Perplexity, EverArt, Figma, Cloudflare, Kubernetes, Azure y Twilio. Los datos de tipo argumento ahora honran `prefix` (Stripe pide `--api-key=`, Supabase `--access-token=`, MongoDB `--connectionString=`).
+- **El proceso de conexión es el de los paneles conocidos**: clic en Conectar → se abre el recuadro del conector → al conectar, el recuadro se cierra y la fila queda **compacta de una línea** (logo, nombre y botón de estado «Conectado»/«desactivado»). El detalle del servidor y las acciones Activar/Desactivar y Quitar viven en el modo administrar del mismo recuadro (`abrirMcpManage`), que se abre al darle clic a una fila conectada — conectar todo ya no vuelve la lista interminable.
+- **Batería**: `test/mcp-panel-conectores.test.js` fija la oleada (34 en 7 categorías), el prefijo de argumentos y las filas compactas con su recuadro de administrar.
 
 ## Novedad — Vista uniforme de Conexiones (v5.8.3)
 - **Todo el modal de Conexiones se ve igual, sección por sección**: cada título lleva su **logo en la misma baldosa** (`.conn-logo`, 30px en `styles.css`) y el **indicador de estado a la derecha** — Proveedores de IA, GitHub, Vercel, Supabase, Meta, TikTok, YouTube y Conectores MCP; los logos de marca son los oficiales (GitHub, Vercel, Supabase, Meta, TikTok, YouTube) y el cajón de «Más Integraciones» (Cloudflare, Neon, AWS, API Personalizada) también cambió sus emojis por logos. Esta versión incluye además la segunda oleada del catálogo MCP (16 conectores, descrita en la sección v5.8.2).

@@ -1443,6 +1443,8 @@ function mcpIconoDeServidor(id) {
 }
 
 let __mcpConnectId = null;
+let __mcpManageId = null;
+let __mcpServersCache = [];
 
 function pintarMcpConnectError(mensaje) {
   const el = $("mcpConnectError");
@@ -1456,10 +1458,14 @@ function abrirMcpConnect(id) {
   const dialog = $("mcpConnectDialog");
   if (!entry || !dialog) return;
   __mcpConnectId = id;
+  __mcpManageId = null;
   $("mcpConnectLogo").innerHTML = mcpLogoHtml(entry.icon, 42);
   $("mcpConnectName").textContent = entry.name;
   $("mcpConnectCategory").textContent = entry.category || "";
   $("mcpConnectDesc").textContent = entry.description || "";
+  $("mcpManageBlock").style.display = "none";
+  $("mcpConnectNeeds").style.display = "";
+  $("mcpConnectConfirmBtn").style.display = "";
   $("mcpConnectNeeds").innerHTML = (entry.needs || []).map((n) => `
     <div class="conn-field" style="margin-top:8px;">
       <span>${mcpEsc(n.label)}</span>
@@ -1469,6 +1475,33 @@ function abrirMcpConnect(id) {
   if (!dialog.open) dialog.showModal();
   const primero = $("mcpConnectNeeds").querySelector("input");
   if (primero) primero.focus();
+}
+
+// Modo administrar del mismo recuadro: al conectar, el recuadro
+// se cierra y la fila queda compacta con su boton "Conectado";
+// el detalle y las acciones viven aqui dentro (pedido de Luis).
+function abrirMcpManage(id) {
+  const server = (__mcpServersCache || []).find((s) => s.id === id);
+  const dialog = $("mcpConnectDialog");
+  if (!server || !dialog) return;
+  __mcpManageId = id;
+  __mcpConnectId = null;
+  const entry = (__mcpCatalogCache || []).find((e) => e.id === id);
+  $("mcpConnectLogo").innerHTML = mcpLogoHtml(mcpIconoDeServidor(id), 42);
+  $("mcpConnectName").textContent = server.name;
+  $("mcpConnectCategory").textContent = entry?.category || "Servidor personalizado";
+  $("mcpConnectDesc").textContent = entry?.description || "";
+  const detalle = server.transport === "http" || server.transport === "sse"
+    ? server.url
+    : `${server.command} ${(server.args || []).join(" ")}`;
+  $("mcpManageDetail").textContent = `${server.transport} · ${detalle}${server.hasSecrets ? " · con llaves guardadas" : ""} · ${server.disabled ? "desactivado" : `${server.toolsLive || 0} herramienta(s) en vivo`}`;
+  $("mcpManageToggleBtn").textContent = server.disabled ? "Activar" : "Desactivar";
+  $("mcpManageBlock").style.display = "";
+  $("mcpConnectNeeds").style.display = "none";
+  $("mcpConnectNeeds").innerHTML = "";
+  $("mcpConnectConfirmBtn").style.display = "none";
+  pintarMcpConnectError("");
+  if (!dialog.open) dialog.showModal();
 }
 
 async function renderMcpPanel() {
@@ -1483,6 +1516,7 @@ async function renderMcpPanel() {
     }
     const st = await window.editcoreAgent.mcpGlobalStatus().catch(() => null);
     const servers = Array.isArray(st?.servers) ? st.servers : [];
+    __mcpServersCache = servers;
     if (estado) {
       estado.textContent = servers.length
         ? `${servers.filter((s) => !s.disabled).length} activo(s) de ${servers.length}`
@@ -1491,38 +1525,46 @@ async function renderMcpPanel() {
     if (!servers.length) {
       lista.innerHTML = `<p style="font-size:0.82em;opacity:0.7;">Todavía no conectas ningún servidor MCP. Elige uno del catálogo o añade el tuyo abajo.</p>`;
     } else {
+      // Fila compacta de UNA linea por conector (pedido de Luis,
+      // 2026-12-18): logo, nombre y el boton de estado. El
+      // detalle y las acciones (Activar/Desactivar, Quitar)
+      // viven en el recuadro que se abre al darle clic, para
+      // que conectar todo no vuelva la lista interminable.
       lista.innerHTML = servers.map((s) => {
         const badge = s.disabled
           ? `<span class="conn-status">desactivado</span>`
-          : s.runnable
-            ? `<span class="conn-status connected">activo · ${s.toolsLive || 0} herramienta(s)</span>`
-            : `<span class="conn-status">no ejecutable</span>`;
-        const detalle = s.transport === "http" || s.transport === "sse"
-          ? mcpEsc(s.url)
-          : `${mcpEsc(s.command)} ${mcpEsc((s.args || []).join(" "))}`;
-        return `<div class="conn-section" style="margin-bottom:6px;">
-          <div class="conn-section-title" style="display:flex;align-items:center;gap:8px;">${mcpLogoHtml(mcpIconoDeServidor(s.id), 30)}<span>${mcpEsc(s.name)}</span> ${badge}</div>
-          <p style="font-size:0.8em;opacity:0.75;margin:4px 0 6px;word-break:break-all;">${mcpEsc(s.transport)} · ${detalle}${s.hasSecrets ? " · con llaves guardadas" : ""}</p>
-          <div style="display:flex;gap:6px;justify-content:flex-end;">
-            <button type="button" class="btn-outline-teal" style="font-size:0.78em;padding:3px 10px;" data-mcp-toggle="${mcpEsc(s.id)}" data-mcp-enabled="${s.disabled ? "0" : "1"}">${s.disabled ? "Activar" : "Desactivar"}</button>
-            <button type="button" class="btn-outline-teal" style="font-size:0.78em;padding:3px 10px;" data-mcp-remove="${mcpEsc(s.id)}">Quitar</button>
+          : `<span class="conn-status connected">Conectado</span>`;
+        return `<div class="conn-section" data-mcp-manage="${mcpEsc(s.id)}" style="margin-bottom:0;display:flex;align-items:center;gap:10px;cursor:pointer;">
+          ${mcpLogoHtml(mcpIconoDeServidor(s.id), 30)}
+          <div style="flex:1;min-width:0;">
+            <div style="font-size:0.92em;font-weight:600;">${mcpEsc(s.name)}</div>
+            <div style="font-size:0.78em;opacity:0.7;">${s.disabled ? "desactivado" : `${s.toolsLive || 0} herramienta(s)`}</div>
           </div>
+          ${badge}
         </div>`;
       }).join("");
     }
-    const conectados = new Set(servers.map((s) => s.id));
-    catalogo.innerHTML = __mcpCatalogCache.map((e) => {
-      const ya = conectados.has(e.id);
-      return `<div class="conn-section" data-mcp-open="${ya ? "" : mcpEsc(e.id)}" style="margin-bottom:0;display:flex;align-items:center;gap:10px;${ya ? "" : "cursor:pointer;"}">
-        ${mcpLogoHtml(e.icon, 38)}
-        <div style="flex:1;min-width:0;">
-          <div style="font-size:0.92em;font-weight:600;">${mcpEsc(e.name)}</div>
-          <div style="font-size:0.78em;opacity:0.7;">${mcpEsc(e.category)}</div>
-        </div>
-        ${ya
-          ? `<span class="conn-status connected">conectado</span>`
-          : `<span style="font-size:0.82em;color:var(--accent, #00d2b4);font-weight:600;">Conectar</span>`}
-      </div>`;
+    const conectados = new Map(servers.map((s) => [s.id, s]));
+    // Catalogo agrupado por categoria, mismas filas compactas.
+    const categorias = [];
+    for (const e of __mcpCatalogCache) {
+      if (!categorias.includes(e.category)) categorias.push(e.category);
+    }
+    catalogo.innerHTML = categorias.map((cat) => {
+      const filas = __mcpCatalogCache.filter((e) => e.category === cat).map((e) => {
+        const ya = conectados.has(e.id);
+        return `<div class="conn-section" ${ya ? `data-mcp-manage="${mcpEsc(e.id)}"` : `data-mcp-open="${mcpEsc(e.id)}"`} style="margin-bottom:0;display:flex;align-items:center;gap:10px;cursor:pointer;">
+          ${mcpLogoHtml(e.icon, 38)}
+          <div style="flex:1;min-width:0;">
+            <div style="font-size:0.92em;font-weight:600;">${mcpEsc(e.name)}</div>
+            <div style="font-size:0.78em;opacity:0.7;">${mcpEsc(e.category)}</div>
+          </div>
+          ${ya
+            ? `<span class="conn-status connected">Conectado</span>`
+            : `<span style="font-size:0.82em;color:var(--accent, #00d2b4);font-weight:600;">Conectar</span>`}
+        </div>`;
+      }).join("");
+      return `<div style="font-size:0.78em;font-weight:700;opacity:0.65;margin:10px 0 2px;text-transform:uppercase;letter-spacing:0.04em;">${mcpEsc(cat)}</div>${filas}`;
     }).join("");
     pintarMcpError("");
   } catch (error) {
@@ -1550,7 +1592,7 @@ async function conectarMcpCatalogo(id) {
       campo?.focus();
       return;
     }
-    if (n.kind === "arg") input.args.push(valor);
+    if (n.kind === "arg") input.args.push(`${n.prefix || ""}${valor}`);
     else if (n.kind === "env") input.env[n.key] = valor;
     else if (n.kind === "header") input.headers[n.key] = `${n.prefix || ""}${valor}`;
   }
@@ -1609,24 +1651,15 @@ function setupMcpPanel() {
   if (!seccion || seccion.__mcpReady) return;
   seccion.__mcpReady = true;
   seccion.addEventListener("click", async (ev) => {
+    const gestionar = ev.target.closest("[data-mcp-manage]");
+    if (gestionar && gestionar.dataset.mcpManage) {
+      abrirMcpManage(gestionar.dataset.mcpManage);
+      return;
+    }
     const abrir = ev.target.closest("[data-mcp-open]");
     if (abrir && abrir.dataset.mcpOpen) {
       abrirMcpConnect(abrir.dataset.mcpOpen);
       return;
-    }
-    const toggle = ev.target.closest("[data-mcp-toggle]");
-    if (toggle) {
-      const activar = toggle.dataset.mcpEnabled !== "1";
-      const r = await window.editcoreAgent.mcpGlobalSetEnabled({ id: toggle.dataset.mcpToggle, enabled: activar }).catch((e) => ({ ok: false, error: e?.message || String(e) }));
-      if (!r?.ok) pintarMcpError(`No se pudo cambiar el estado: ${r?.error || "error desconocido"}`);
-      await renderMcpPanel();
-      return;
-    }
-    const quitar = ev.target.closest("[data-mcp-remove]");
-    if (quitar) {
-      const r = await window.editcoreAgent.mcpGlobalRemove({ id: quitar.dataset.mcpRemove }).catch((e) => ({ ok: false, error: e?.message || String(e) }));
-      if (!r?.ok) pintarMcpError(`No se pudo quitar el servidor: ${r?.error || "error desconocido"}`);
-      await renderMcpPanel();
     }
   });
   $("mcpCustomAddBtn")?.addEventListener("click", () => { enviarMcpPersonalizado().catch(() => {}); });
@@ -1636,6 +1669,21 @@ function setupMcpPanel() {
     ev.target.disabled = true;
     try { await conectarMcpCatalogo(__mcpConnectId); } catch { /* el error ya se pinta en el recuadro */ }
     ev.target.disabled = false;
+  });
+  $("mcpManageToggleBtn")?.addEventListener("click", async () => {
+    if (!__mcpManageId) return;
+    const server = (__mcpServersCache || []).find((s) => s.id === __mcpManageId);
+    const r = await window.editcoreAgent.mcpGlobalSetEnabled({ id: __mcpManageId, enabled: !!server?.disabled }).catch((e) => ({ ok: false, error: e?.message || String(e) }));
+    if (!r?.ok) { pintarMcpConnectError(`No se pudo cambiar el estado: ${r?.error || "error desconocido"}`); return; }
+    $("mcpConnectDialog")?.close();
+    await renderMcpPanel();
+  });
+  $("mcpManageRemoveBtn")?.addEventListener("click", async () => {
+    if (!__mcpManageId) return;
+    const r = await window.editcoreAgent.mcpGlobalRemove({ id: __mcpManageId }).catch((e) => ({ ok: false, error: e?.message || String(e) }));
+    if (!r?.ok) { pintarMcpConnectError(`No se pudo quitar el servidor: ${r?.error || "error desconocido"}`); return; }
+    $("mcpConnectDialog")?.close();
+    await renderMcpPanel();
   });
 }
 
