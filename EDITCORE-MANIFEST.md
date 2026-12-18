@@ -1,6 +1,6 @@
 # EDITCOREAI — MANIFESTO DE AUTOCONOCIMIENTO
 
-Versión producto: **5.8.0**. Este archivo es la fuente de verdad que el agente debe leer (vía system prompt) para saber qué es EDITCOREAI, qué puede hacer y qué no debe re-escanear.
+Versión producto: **5.8.1**. Este archivo es la fuente de verdad que el agente debe leer (vía system prompt) para saber qué es EDITCOREAI, qué puede hacer y qué no debe re-escanear.
 
 ## Qué es
 IDE de escritorio Electron con agente embebido: chat, preview web, explorador, publicar (GitHub/Vercel/Supabase) y alimentación AI vía **ME AI**.
@@ -117,6 +117,11 @@ Visión: paste/drop imágenes + auto-route multimodal. Clone: tool `clone_web_pa
 - **Segundo hueco cazado en la prueba en vivo del Punto 2 (2026-12-16)**: con la v5.6.2 el turno sin internet tampoco dejó fila, y la sonda en la máquina de Luis lo discriminó — opt-in encendido y cola **vacía**: el evento jamás se encoló. Causa raíz: el pre-vuelo de créditos **devuelve** los fallos en vez de lanzarlos — `creditLedger.checkCanRun()` traga el error de red en su propio catch y el handler retorna `licenseBlockedRunResult` sin pasar por ningún catch ni gancho.
 - **Corrección de raíz**: ayudante `reportarPreVueloFallido(access)` en main.js, invocado en los retornos tempranos de **ambos** handlers (`editcore:chat` y `agent:run`). Reporta `turno_fallido` solo ante fallos reales (NETWORK, SERVER y demás códigos de error); los estados de cuenta (`NO_SESSION`, `OUT_OF_CREDITS`, `ACCOUNT_SUSPENDED`) no son fallos de la app y no se reportan. Con esto, las cuatro formas en que un turno puede morir quedan cubiertas: proveedor del kernel (sink), proveedor propio (`callProvider`), excepción que escapa del handler (catch, v5.6.2) y retorno del pre-vuelo (v5.6.3).
 - **Batería**: `test/field-report-fase3.test.js` suma el caso del pre-vuelo que devuelve (ayudante, conjunto de estados excluidos y las dos invocaciones exactas).
+
+## Novedad — Logos del catálogo MCP y recuadro de conexión (v5.8.1)
+- **El catálogo de conectores MCP se presenta como en los paneles de conectores conocidos**: lista de filas con el **logo** de cada conector en baldosa redondeada (GitHub y Brave Search con su trazo oficial de marca; Archivos locales, Memoria y Razonamiento paso a paso con glifo propio en color), nombre y categoría. La lista de «Mis conectores» muestra el mismo logo junto a cada servidor; los servidores personalizados llevan un glifo genérico de enchufe.
+- **Clic en un conector del catálogo abre su recuadro de conexión** (`#mcpConnectDialog`): logo, nombre, descripción y solo los datos que ese conector pide, con sus botones Cancelar/Conectar; al conectar, el recuadro se cierra y el conector aparece en «Mis conectores». Las tarjetas ya no muestran campos sueltos. El catálogo declara el logo por entrada (`icon`: marca con `path`+`color`, o glifo con `cuerpo`+`color`) en `runtime/mcp-catalog.js`.
+- **Batería**: `test/mcp-panel-conectores.test.js` verifica además que cada entrada del catálogo trae logo completo (tipo, color hex y trazo) y que el recuadro existe y se abre desde las tarjetas.
 
 ## Novedad — Panel de Conectores MCP (v5.8.0)
 - **El modal de Conexiones gana la sección «Conectores MCP — herramientas externas»**: el motor MCP ya existía (cliente stdio/HTTP, sesiones perezosas, herramientas `mcp_list_tools`/`mcp_invoke` del agente, config por proyecto en `.editcore/mcp.json` y config global en `userData/mcp.json`); lo que faltaba era la cara para administrarlo sin comandos de chat ni editar JSON a mano.

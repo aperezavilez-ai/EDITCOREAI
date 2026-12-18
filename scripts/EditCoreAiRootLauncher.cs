@@ -15,9 +15,9 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("EditCoreAI")]
 [assembly: AssemblyProduct("EditCoreAI")]
 [assembly: AssemblyCopyright("Copyright © EditCoreAI")]
-[assembly: AssemblyVersion("5.8.0.0")]
-[assembly: AssemblyFileVersion("5.8.0.0")]
-[assembly: AssemblyInformationalVersion("5.8.0")]
+[assembly: AssemblyVersion("5.8.1.0")]
+[assembly: AssemblyFileVersion("5.8.1.0")]
+[assembly: AssemblyInformationalVersion("5.8.1")]
 
 internal static class Program
 {

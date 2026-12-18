@@ -1423,6 +1423,54 @@ function pintarMcpError(mensaje) {
   el.style.display = mensaje ? "block" : "none";
 }
 
+// Logo de un conector: marca oficial (path de Simple Icons) o
+// glifo dibujado, en una baldosa redondeada como los paneles de
+// conectores que Luis conoce. Los servidores personalizados
+// llevan el glifo generico de enchufe.
+const MCP_ICONO_ENCHUFE = { tipo: "glifo", color: "#2fbf9b", cuerpo: '<path d="M9 7V3M15 7V3M7 7h10v4a5 5 0 0 1-10 0V7ZM12 16v5" fill="none" stroke="COLOR" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' };
+
+function mcpLogoHtml(icon, size = 36) {
+  const ic = icon && (icon.path || icon.cuerpo) ? icon : MCP_ICONO_ENCHUFE;
+  const cuerpo = ic.tipo === "marca"
+    ? `<path d="${ic.path}" fill="${ic.color}"/>`
+    : String(ic.cuerpo || "").split("COLOR").join(ic.color);
+  return `<span style="display:inline-flex;align-items:center;justify-content:center;width:${size}px;height:${size}px;border-radius:9px;background:rgba(127,127,127,0.14);flex:none;"><svg viewBox="0 0 24 24" width="${Math.round(size * 0.62)}" height="${Math.round(size * 0.62)}" aria-hidden="true">${cuerpo}</svg></span>`;
+}
+
+function mcpIconoDeServidor(id) {
+  const entry = (__mcpCatalogCache || []).find((e) => e.id === id);
+  return entry?.icon || MCP_ICONO_ENCHUFE;
+}
+
+let __mcpConnectId = null;
+
+function pintarMcpConnectError(mensaje) {
+  const el = $("mcpConnectError");
+  if (!el) return;
+  el.textContent = mensaje || "";
+  el.style.display = mensaje ? "block" : "none";
+}
+
+function abrirMcpConnect(id) {
+  const entry = (__mcpCatalogCache || []).find((e) => e.id === id);
+  const dialog = $("mcpConnectDialog");
+  if (!entry || !dialog) return;
+  __mcpConnectId = id;
+  $("mcpConnectLogo").innerHTML = mcpLogoHtml(entry.icon, 42);
+  $("mcpConnectName").textContent = entry.name;
+  $("mcpConnectCategory").textContent = entry.category || "";
+  $("mcpConnectDesc").textContent = entry.description || "";
+  $("mcpConnectNeeds").innerHTML = (entry.needs || []).map((n) => `
+    <div class="conn-field" style="margin-top:8px;">
+      <span>${mcpEsc(n.label)}</span>
+      <input data-mcp-need="${mcpEsc(entry.id)}:${mcpEsc(n.key)}" type="${n.secret ? "password" : "text"}" placeholder="${mcpEsc(n.placeholder || "")}" />
+    </div>`).join("");
+  pintarMcpConnectError("");
+  if (!dialog.open) dialog.showModal();
+  const primero = $("mcpConnectNeeds").querySelector("input");
+  if (primero) primero.focus();
+}
+
 async function renderMcpPanel() {
   const lista = $("mcpConnectedList");
   const catalogo = $("mcpCatalogList");
@@ -1453,7 +1501,7 @@ async function renderMcpPanel() {
           ? mcpEsc(s.url)
           : `${mcpEsc(s.command)} ${mcpEsc((s.args || []).join(" "))}`;
         return `<div class="conn-section" style="margin-bottom:6px;">
-          <div class="conn-section-title">${mcpEsc(s.name)} ${badge}</div>
+          <div class="conn-section-title" style="display:flex;align-items:center;gap:8px;">${mcpLogoHtml(mcpIconoDeServidor(s.id), 30)}<span>${mcpEsc(s.name)}</span> ${badge}</div>
           <p style="font-size:0.8em;opacity:0.75;margin:4px 0 6px;word-break:break-all;">${mcpEsc(s.transport)} · ${detalle}${s.hasSecrets ? " · con llaves guardadas" : ""}</p>
           <div style="display:flex;gap:6px;justify-content:flex-end;">
             <button type="button" class="btn-outline-teal" style="font-size:0.78em;padding:3px 10px;" data-mcp-toggle="${mcpEsc(s.id)}" data-mcp-enabled="${s.disabled ? "0" : "1"}">${s.disabled ? "Activar" : "Desactivar"}</button>
@@ -1465,18 +1513,15 @@ async function renderMcpPanel() {
     const conectados = new Set(servers.map((s) => s.id));
     catalogo.innerHTML = __mcpCatalogCache.map((e) => {
       const ya = conectados.has(e.id);
-      const needs = (e.needs || []).map((n) => `
-        <div class="conn-field" style="margin-top:6px;">
-          <span>${mcpEsc(n.label)}</span>
-          <input data-mcp-need="${mcpEsc(e.id)}:${mcpEsc(n.key)}" type="${n.secret ? "password" : "text"}" placeholder="${mcpEsc(n.placeholder || "")}" ${ya ? "disabled" : ""} />
-        </div>`).join("");
-      return `<div class="conn-section" style="margin-bottom:0;">
-        <div class="conn-section-title" style="font-size:0.9em;">${mcpEsc(e.name)} <span class="conn-status">${mcpEsc(e.category)}</span></div>
-        <p style="font-size:0.8em;opacity:0.8;margin:4px 0 6px;line-height:1.35;">${mcpEsc(e.description)}</p>
-        ${needs}
-        <div style="display:flex;justify-content:flex-end;margin-top:6px;">
-          <button type="button" class="conn-connect-btn" data-mcp-connect="${mcpEsc(e.id)}" ${ya ? "disabled" : ""}>${ya ? "Conectado" : "Conectar →"}</button>
+      return `<div class="conn-section" data-mcp-open="${ya ? "" : mcpEsc(e.id)}" style="margin-bottom:0;display:flex;align-items:center;gap:10px;${ya ? "" : "cursor:pointer;"}">
+        ${mcpLogoHtml(e.icon, 38)}
+        <div style="flex:1;min-width:0;">
+          <div style="font-size:0.92em;font-weight:600;">${mcpEsc(e.name)}</div>
+          <div style="font-size:0.78em;opacity:0.7;">${mcpEsc(e.category)}</div>
         </div>
+        ${ya
+          ? `<span class="conn-status connected">conectado</span>`
+          : `<span style="font-size:0.82em;color:var(--accent, #00d2b4);font-weight:600;">Conectar</span>`}
       </div>`;
     }).join("");
     pintarMcpError("");
@@ -1501,7 +1546,7 @@ async function conectarMcpCatalogo(id) {
     const campo = document.querySelector(`[data-mcp-need="${entry.id}:${n.key}"]`);
     const valor = String(campo?.value || "").trim();
     if (!valor) {
-      pintarMcpError(`Falta: ${n.label}.`);
+      pintarMcpConnectError(`Falta: ${n.label}.`);
       campo?.focus();
       return;
     }
@@ -1511,9 +1556,11 @@ async function conectarMcpCatalogo(id) {
   }
   const r = await window.editcoreAgent.mcpGlobalRegister(input).catch((e) => ({ ok: false, error: e?.message || String(e) }));
   if (!r?.ok) {
-    pintarMcpError(`No se pudo conectar ${entry.name}: ${r?.error || "error desconocido"}`);
+    pintarMcpConnectError(`No se pudo conectar ${entry.name}: ${r?.error || "error desconocido"}`);
     return;
   }
+  const dialog = $("mcpConnectDialog");
+  if (dialog?.open) dialog.close();
   await renderMcpPanel();
 }
 
@@ -1562,10 +1609,9 @@ function setupMcpPanel() {
   if (!seccion || seccion.__mcpReady) return;
   seccion.__mcpReady = true;
   seccion.addEventListener("click", async (ev) => {
-    const conectar = ev.target.closest("[data-mcp-connect]");
-    if (conectar) {
-      conectar.disabled = true;
-      await conectarMcpCatalogo(conectar.dataset.mcpConnect).catch(() => {});
+    const abrir = ev.target.closest("[data-mcp-open]");
+    if (abrir && abrir.dataset.mcpOpen) {
+      abrirMcpConnect(abrir.dataset.mcpOpen);
       return;
     }
     const toggle = ev.target.closest("[data-mcp-toggle]");
@@ -1584,6 +1630,13 @@ function setupMcpPanel() {
     }
   });
   $("mcpCustomAddBtn")?.addEventListener("click", () => { enviarMcpPersonalizado().catch(() => {}); });
+  $("mcpConnectCancelBtn")?.addEventListener("click", () => { $("mcpConnectDialog")?.close(); });
+  $("mcpConnectConfirmBtn")?.addEventListener("click", async (ev) => {
+    if (!__mcpConnectId) return;
+    ev.target.disabled = true;
+    try { await conectarMcpCatalogo(__mcpConnectId); } catch { /* el error ya se pinta en el recuadro */ }
+    ev.target.disabled = false;
+  });
 }
 
 // ── Conexiones sociales (Meta / TikTok / YouTube) ─────────────────────

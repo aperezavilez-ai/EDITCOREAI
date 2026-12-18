@@ -1344,7 +1344,7 @@
               <div style="font-size:0.85em;font-weight:600;margin:8px 0 4px;">Mis conectores</div>
               <div id="mcpConnectedList"><p style="font-size:0.82em;opacity:0.7;">Cargando…</p></div>
               <div style="font-size:0.85em;font-weight:600;margin:12px 0 4px;">Catálogo</div>
-              <div id="mcpCatalogList" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(220px, 1fr));gap:8px;"><p style="font-size:0.82em;opacity:0.7;">Cargando…</p></div>
+              <div id="mcpCatalogList" style="display:flex;flex-direction:column;gap:6px;"><p style="font-size:0.82em;opacity:0.7;">Cargando…</p></div>
               <div style="font-size:0.85em;font-weight:600;margin:12px 0 4px;">Servidor personalizado</div>
               <p style="font-size: 0.82em; opacity: 0.75; margin: 2px 0 8px; line-height: 1.4;">¿El conector que buscas no está en el catálogo? Pega los datos de cualquier servidor MCP publicado y queda conectado igual.</p>
               <div class="conn-grid">
@@ -1417,6 +1417,24 @@
             <button id="saveConnectionsBtn" type="submit" class="btn-primary">Guardar conexiones</button>
           </footer>
         </form>
+      </dialog>
+
+      <!-- Recuadro de conexion de un conector MCP (se abre al dar clic en su logo del catalogo) -->
+      <dialog id="mcpConnectDialog" style="max-width:440px;width:92vw;border-radius:10px;">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span id="mcpConnectLogo"></span>
+          <div>
+            <h3 id="mcpConnectName" style="margin:0;font-size:1.05em;">Conector</h3>
+            <span id="mcpConnectCategory" class="conn-status"></span>
+          </div>
+        </div>
+        <p id="mcpConnectDesc" style="font-size:0.85em;opacity:0.85;line-height:1.4;margin:10px 0;"></p>
+        <div id="mcpConnectNeeds"></div>
+        <div class="conn-error-detail" id="mcpConnectError" style="display:none;color:#e55;font-size:0.8em;margin-top:6px;padding:4px 8px;background:rgba(255,80,80,0.08);border-radius:4px;word-break:break-word;"></div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+          <button type="button" id="mcpConnectCancelBtn" class="btn-outline-teal">Cancelar</button>
+          <button type="button" id="mcpConnectConfirmBtn" class="btn-primary">Conectar</button>
+        </div>
       </dialog>
 
       <!-- Models dialog -->

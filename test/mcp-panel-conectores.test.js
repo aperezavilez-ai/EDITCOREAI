@@ -58,6 +58,14 @@ test("1. catalogo integro: ids unicos y entradas ejecutables", () => {
       assert.ok(["arg", "env", "header"].includes(n.kind), `${e.id}: tipo de dato pedido valido (${n.kind})`);
       assert.ok(n.key && n.label, `${e.id}: dato pedido con clave y etiqueta`);
     }
+    assert.ok(e.icon, `${e.id}: trae logo`);
+    assert.ok(["marca", "glifo"].includes(e.icon.tipo), `${e.id}: tipo de logo valido`);
+    assert.match(e.icon.color, /^#[0-9a-fA-F]{6}$/, `${e.id}: color de marca en hex`);
+    const cuerpo = e.icon.tipo === "marca" ? e.icon.path : e.icon.cuerpo;
+    assert.ok(typeof cuerpo === "string" && cuerpo.length >= 100, `${e.id}: trazo del logo completo`);
+    if (e.icon.tipo === "marca") {
+      assert.match(cuerpo, /^M/, `${e.id}: el path de la marca empieza como un path SVG`);
+    }
   }
 });
 
@@ -174,4 +182,16 @@ test("7. el panel esta cableado en las cuatro superficies", () => {
   for (const handler of ["mcp:catalog", "mcp:global-status", "mcp:global-register", "mcp:global-remove", "mcp:global-set-enabled"]) {
     assert.ok(main.includes(`"${handler}"`), `handler IPC: ${handler}`);
   }
+});
+
+test("8. logos visibles y clic en el logo abre el recuadro de conexion", () => {
+  const raiz = path.join(__dirname, "..");
+  const html = fs.readFileSync(path.join(raiz, "index.html"), "utf8");
+  const renderer = fs.readFileSync(path.join(raiz, "renderer.js"), "utf8");
+  assert.match(html, /id="mcpConnectDialog"/, "existe el recuadro de conexion");
+  assert.match(html, /id="mcpConnectConfirmBtn"/, "el recuadro tiene su boton Conectar");
+  assert.match(renderer, /function mcpLogoHtml/, "el renderer pinta los logos");
+  assert.match(renderer, /function abrirMcpConnect/, "el renderer abre el recuadro por conector");
+  assert.match(renderer, /data-mcp-open/, "las tarjetas del catalogo abren el recuadro al clic");
+  assert.match(renderer, /mcpConnectNeeds/, "los datos pedidos viven en el recuadro, no en la tarjeta");
 });
