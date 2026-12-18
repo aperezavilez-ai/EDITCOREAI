@@ -1421,6 +1421,7 @@
 
       <!-- Recuadro de conexion de un conector MCP (se abre al dar clic en su logo del catalogo) -->
       <dialog id="mcpConnectDialog" style="max-width:440px;width:92vw;border-radius:10px;">
+       <div class="dlg-scroll">
         <div style="display:flex;align-items:center;gap:10px;">
           <span id="mcpConnectLogo"></span>
           <div>
@@ -1442,12 +1443,14 @@
           <button type="button" id="mcpConnectCancelBtn" class="btn-outline-teal">Cancelar</button>
           <button type="button" id="mcpConnectConfirmBtn" class="btn-primary">Conectar</button>
         </div>
+       </div>
       </dialog>
 
       <!-- Recuadro de una conexion clasica: la lista muestra solo la fila
            compacta (logo, nombre, estado) y el formulario vive aqui,
            igual que los conectores MCP (pedido de Luis, 2026-12-18) -->
       <dialog id="connEditDialog" style="max-width:520px;width:94vw;border-radius:10px;">
+       <div class="dlg-scroll">
         <div style="display:flex;align-items:center;gap:10px;">
           <span id="connEditLogo"></span>
           <h3 id="connEditName" style="margin:0;font-size:1.05em;">Conexión</h3>
@@ -1456,6 +1459,7 @@
         <div style="display:flex;justify-content:flex-end;margin-top:14px;">
           <button type="button" id="connEditCloseBtn" class="btn-primary">Cerrar</button>
         </div>
+       </div>
       </dialog>
 
       <!-- Models dialog -->

@@ -78,6 +78,19 @@ test("5. las clasicas son filas compactas como Buzzy: el formulario vive en el r
   assert.match(renderer, /panel\.appendChild\(hijo\)/, "los campos se mudan, no se reescriben");
 });
 
+test("6. los recuadros no se cortan: envoltura con scroll y campos a una columna", () => {
+  // El dialog base trae overflow:hidden + max-height (styles.css):
+  // sin .dlg-scroll el contenido de un recuadro propio se corta,
+  // como juzgo Luis en vivo en la v5.8.5 (textos e indicaciones
+  // cortados en el recuadro de Supabase).
+  assert.match(css, /\.dlg-scroll\s*\{[^}]*overflow-y:\s*auto/, "la envoltura .dlg-scroll existe y scrollea");
+  assert.match(css, /#connEditDialog \.conn-grid,[^}]*grid-template-columns:\s*1fr/, "en el recuadro clasico las rejillas van a una columna");
+  const mcpDlg = html.slice(html.indexOf('id="mcpConnectDialog"'), html.indexOf('id="connEditDialog"'));
+  assert.match(mcpDlg, /class="dlg-scroll"/, "el recuadro MCP tambien lleva la envoltura");
+  const connDlg = html.slice(html.indexOf('id="connEditDialog"'), html.indexOf("<!-- Models dialog -->"));
+  assert.match(connDlg, /class="dlg-scroll"/, "el recuadro clasico lleva la envoltura");
+});
+
 test("4. el cajon de Mas Integraciones tambien perdio los emojis por logos", () => {
   const dlg = dialogoConexiones();
   for (const servicio of ["cloudflare", "neon", "aws", "custom"]) {

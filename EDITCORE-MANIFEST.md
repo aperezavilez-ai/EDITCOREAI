@@ -1,6 +1,6 @@
 # EDITCOREAI — MANIFESTO DE AUTOCONOCIMIENTO
 
-Versión producto: **5.8.5**. Este archivo es la fuente de verdad que el agente debe leer (vía system prompt) para saber qué es EDITCOREAI, qué puede hacer y qué no debe re-escanear.
+Versión producto: **5.8.6**. Este archivo es la fuente de verdad que el agente debe leer (vía system prompt) para saber qué es EDITCOREAI, qué puede hacer y qué no debe re-escanear.
 
 ## Qué es
 IDE de escritorio Electron con agente embebido: chat, preview web, explorador, publicar (GitHub/Vercel/Supabase) y alimentación AI vía **ME AI**.
@@ -117,6 +117,9 @@ Visión: paste/drop imágenes + auto-route multimodal. Clone: tool `clone_web_pa
 - **Segundo hueco cazado en la prueba en vivo del Punto 2 (2026-12-16)**: con la v5.6.2 el turno sin internet tampoco dejó fila, y la sonda en la máquina de Luis lo discriminó — opt-in encendido y cola **vacía**: el evento jamás se encoló. Causa raíz: el pre-vuelo de créditos **devuelve** los fallos en vez de lanzarlos — `creditLedger.checkCanRun()` traga el error de red en su propio catch y el handler retorna `licenseBlockedRunResult` sin pasar por ningún catch ni gancho.
 - **Corrección de raíz**: ayudante `reportarPreVueloFallido(access)` en main.js, invocado en los retornos tempranos de **ambos** handlers (`editcore:chat` y `agent:run`). Reporta `turno_fallido` solo ante fallos reales (NETWORK, SERVER y demás códigos de error); los estados de cuenta (`NO_SESSION`, `OUT_OF_CREDITS`, `ACCOUNT_SUSPENDED`) no son fallos de la app y no se reportan. Con esto, las cuatro formas en que un turno puede morir quedan cubiertas: proveedor del kernel (sink), proveedor propio (`callProvider`), excepción que escapa del handler (catch, v5.6.2) y retorno del pre-vuelo (v5.6.3).
 - **Batería**: `test/field-report-fase3.test.js` suma el caso del pre-vuelo que devuelve (ayudante, conjunto de estados excluidos y las dos invocaciones exactas).
+
+## Novedad — Los recuadros ya no se cortan (v5.8.6)
+- **Causa raíz**: el estilo base de `dialog` trae `overflow: hidden` y `max-height`; los recuadros propios (conexión MCP y conexión clásica) no llevaban la envoltura desplazable que las demás ventanas sí tienen, así que su contenido se cortaba (juzgado en vivo por Luis en la v5.8.5 con el recuadro de Supabase). Ambos recuadros envuelven ahora su contenido en `.dlg-scroll` (scroll interno y márgenes) y en el recuadro clásico las rejillas de campos van **a una columna** para que ningún texto se apriete. La batería `conexiones-uniformes` lo fija.
 
 ## Novedad — TODAS las conexiones en filas compactas (v5.8.5)
 - **La lista de Conexiones es solo filas**: Proveedores de IA, GitHub, Vercel, Supabase, Meta, TikTok y YouTube se ven exactamente como un conector MCP conectado — fila de una línea con logo, nombre y estado a la derecha. El formulario de cada una se **mudó sin reescribirse** al recuadro `#connEditDialog`, que se abre al darle clic a la fila (`setupConnRows`/`abrirConnEdit` en el renderer; las lecturas de campos son por documento vía `data-conn`, así que tokens, OAuth y guardado funcionan igual).
