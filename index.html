@@ -1444,6 +1444,20 @@
         </div>
       </dialog>
 
+      <!-- Recuadro de una conexion clasica: la lista muestra solo la fila
+           compacta (logo, nombre, estado) y el formulario vive aqui,
+           igual que los conectores MCP (pedido de Luis, 2026-12-18) -->
+      <dialog id="connEditDialog" style="max-width:520px;width:94vw;border-radius:10px;">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span id="connEditLogo"></span>
+          <h3 id="connEditName" style="margin:0;font-size:1.05em;">Conexión</h3>
+        </div>
+        <div id="connEditPanels" style="margin-top:12px;"></div>
+        <div style="display:flex;justify-content:flex-end;margin-top:14px;">
+          <button type="button" id="connEditCloseBtn" class="btn-primary">Cerrar</button>
+        </div>
+      </dialog>
+
       <!-- Models dialog -->
       <dialog id="providersDialog" class="models-dialog">
         <form method="dialog" id="providersForm">

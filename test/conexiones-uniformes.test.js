@@ -65,6 +65,19 @@ test("3. el cableado clasico quedo intacto (campos, estados y botones)", () => {
   }
 });
 
+test("5. las clasicas son filas compactas como Buzzy: el formulario vive en el recuadro", () => {
+  const renderer = fs.readFileSync(path.join(RAIZ, "renderer.js"), "utf8");
+  assert.match(html, /id="connEditDialog"/, "existe el recuadro de la conexion clasica");
+  assert.match(html, /id="connEditPanels"/, "el recuadro guarda los formularios mudados");
+  assert.match(renderer, /function setupConnRows/, "el renderer compacta las filas al abrir Conexiones");
+  assert.match(renderer, /function abrirConnEdit/, "el clic en la fila abre su recuadro");
+  assert.match(renderer, /setupConnRows\(\);/, "la compactacion se invoca junto al panel MCP");
+  for (const id of ["proveedores", "github", "vercel", "supabase", "meta", "tiktok", "youtube"]) {
+    assert.ok(renderer.includes(`id: "${id}"`), `fila compacta declarada: ${id}`);
+  }
+  assert.match(renderer, /panel\.appendChild\(hijo\)/, "los campos se mudan, no se reescriben");
+});
+
 test("4. el cajon de Mas Integraciones tambien perdio los emojis por logos", () => {
   const dlg = dialogoConexiones();
   for (const servicio of ["cloudflare", "neon", "aws", "custom"]) {

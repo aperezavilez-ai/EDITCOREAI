@@ -1119,6 +1119,7 @@ function loadConnections() {
   renderConnectionStatus();
   renderSocialConnectionStatus().catch(() => {});
   setupMcpPanel();
+  setupConnRows();
   renderMcpPanel().catch(() => {});
 }
 
@@ -1644,6 +1645,69 @@ async function enviarMcpPersonalizado() {
     if (campo) campo.value = "";
   }
   await renderMcpPanel();
+}
+
+// ── Conexiones clasicas en filas compactas (pedido de Luis,
+// 2026-12-18): GitHub, Vercel, Supabase, Meta, TikTok, YouTube y
+// Proveedores de IA se ven en la lista EXACTAMENTE como un
+// conector MCP conectado (fila de una linea: logo, nombre y
+// estado a la derecha). El formulario de cada una se muda, sin
+// tocar un solo campo, al recuadro #connEditDialog, que se abre
+// al darle clic a la fila. Las lecturas de campos son por
+// documento (data-conn), asi que la mudanza no rompe el cableado.
+const CONN_FILAS_UI = [
+  { id: "proveedores", nombre: "Proveedores de IA" },
+  { id: "github", nombre: "GitHub" },
+  { id: "vercel", nombre: "Vercel" },
+  { id: "supabase", nombre: "Supabase Oficial" },
+  { id: "meta", nombre: "Meta — Facebook e Instagram" },
+  { id: "tiktok", nombre: "TikTok" },
+  { id: "youtube", nombre: "YouTube" },
+];
+
+function abrirConnEdit(id) {
+  const dialog = $("connEditDialog");
+  const fila = CONN_FILAS_UI.find((f) => f.id === id);
+  if (!dialog || !fila) return;
+  const seccion = document.querySelector(`[data-conn-open="${id}"]`);
+  const logo = seccion?.querySelector(".conn-logo");
+  $("connEditLogo").innerHTML = logo ? logo.outerHTML : "";
+  $("connEditName").textContent = fila.nombre;
+  document.querySelectorAll("[data-conn-panel]").forEach((p) => {
+    p.style.display = p.dataset.connPanel === id ? "" : "none";
+  });
+  if (!dialog.open) dialog.showModal();
+}
+
+function setupConnRows() {
+  const contenedor = $("connEditPanels");
+  const dialog = $("connectionsDialog");
+  if (!contenedor || !dialog || dialog.__connRowsReady) return;
+  dialog.__connRowsReady = true;
+  for (const fila of CONN_FILAS_UI) {
+    const seccion = fila.id === "proveedores"
+      ? $("openAiProvidersFromConnBtn")?.closest(".conn-section")
+      : document.querySelector(`.conn-status[data-service="${fila.id}"]`)?.closest(".conn-section");
+    if (!seccion) continue;
+    const panel = document.createElement("div");
+    panel.dataset.connPanel = fila.id;
+    panel.style.display = "none";
+    for (const hijo of [...seccion.children]) {
+      if (!hijo.classList?.contains("conn-section-title")) panel.appendChild(hijo);
+    }
+    contenedor.appendChild(panel);
+    seccion.dataset.connOpen = fila.id;
+    seccion.style.cursor = "pointer";
+    seccion.style.display = "flex";
+    seccion.style.alignItems = "center";
+    const titulo = seccion.querySelector(".conn-section-title");
+    if (titulo) titulo.style.marginBottom = "0";
+  }
+  dialog.addEventListener("click", (ev) => {
+    const filaEl = ev.target.closest("[data-conn-open]");
+    if (filaEl) abrirConnEdit(filaEl.dataset.connOpen);
+  });
+  $("connEditCloseBtn")?.addEventListener("click", () => { $("connEditDialog")?.close(); });
 }
 
 function setupMcpPanel() {
