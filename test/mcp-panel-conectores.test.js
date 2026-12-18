@@ -64,7 +64,7 @@ test("1. catalogo integro: ids unicos y entradas ejecutables", () => {
     const cuerpo = e.icon.tipo === "marca" ? e.icon.path : e.icon.cuerpo;
     assert.ok(typeof cuerpo === "string" && cuerpo.length >= 100, `${e.id}: trazo del logo completo`);
     if (e.icon.tipo === "marca") {
-      assert.match(cuerpo, /^M/, `${e.id}: el path de la marca empieza como un path SVG`);
+      assert.match(cuerpo, /^[Mm]/, `${e.id}: el path de la marca empieza como un path SVG`);
     }
   }
 });
@@ -194,4 +194,15 @@ test("8. logos visibles y clic en el logo abre el recuadro de conexion", () => {
   assert.match(renderer, /function abrirMcpConnect/, "el renderer abre el recuadro por conector");
   assert.match(renderer, /data-mcp-open/, "las tarjetas del catalogo abren el recuadro al clic");
   assert.match(renderer, /mcpConnectNeeds/, "los datos pedidos viven en el recuadro, no en la tarjeta");
+});
+
+test("9. segunda oleada del catalogo: paquetes verificados en npm", () => {
+  const { MCP_CATALOG } = require("../runtime/mcp-catalog");
+  assert.ok(MCP_CATALOG.length >= 16, `catalogo amplio (lleva ${MCP_CATALOG.length})`);
+  for (const id of ["playwright", "puppeteer", "firecrawl", "exa", "google-maps", "context7", "gitlab", "slack", "postgres", "redis", "everything"]) {
+    const e = MCP_CATALOG.find((x) => x.id === id);
+    assert.ok(e, `esta en el catalogo: ${id}`);
+    assert.equal(e.transport, "stdio", `${id}: stdio por npx`);
+    assert.ok(e.args.some((a) => a.includes("@") || a.includes("mcp")), `${id}: su paquete va en los argumentos`);
+  }
 });

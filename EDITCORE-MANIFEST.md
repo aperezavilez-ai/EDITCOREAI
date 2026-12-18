@@ -1,6 +1,6 @@
 # EDITCOREAI — MANIFESTO DE AUTOCONOCIMIENTO
 
-Versión producto: **5.8.1**. Este archivo es la fuente de verdad que el agente debe leer (vía system prompt) para saber qué es EDITCOREAI, qué puede hacer y qué no debe re-escanear.
+Versión producto: **5.8.2**. Este archivo es la fuente de verdad que el agente debe leer (vía system prompt) para saber qué es EDITCOREAI, qué puede hacer y qué no debe re-escanear.
 
 ## Qué es
 IDE de escritorio Electron con agente embebido: chat, preview web, explorador, publicar (GitHub/Vercel/Supabase) y alimentación AI vía **ME AI**.
@@ -117,6 +117,11 @@ Visión: paste/drop imágenes + auto-route multimodal. Clone: tool `clone_web_pa
 - **Segundo hueco cazado en la prueba en vivo del Punto 2 (2026-12-16)**: con la v5.6.2 el turno sin internet tampoco dejó fila, y la sonda en la máquina de Luis lo discriminó — opt-in encendido y cola **vacía**: el evento jamás se encoló. Causa raíz: el pre-vuelo de créditos **devuelve** los fallos en vez de lanzarlos — `creditLedger.checkCanRun()` traga el error de red en su propio catch y el handler retorna `licenseBlockedRunResult` sin pasar por ningún catch ni gancho.
 - **Corrección de raíz**: ayudante `reportarPreVueloFallido(access)` en main.js, invocado en los retornos tempranos de **ambos** handlers (`editcore:chat` y `agent:run`). Reporta `turno_fallido` solo ante fallos reales (NETWORK, SERVER y demás códigos de error); los estados de cuenta (`NO_SESSION`, `OUT_OF_CREDITS`, `ACCOUNT_SUSPENDED`) no son fallos de la app y no se reportan. Con esto, las cuatro formas en que un turno puede morir quedan cubiertas: proveedor del kernel (sink), proveedor propio (`callProvider`), excepción que escapa del handler (catch, v5.6.2) y retorno del pre-vuelo (v5.6.3).
 - **Batería**: `test/field-report-fase3.test.js` suma el caso del pre-vuelo que devuelve (ayudante, conjunto de estados excluidos y las dos invocaciones exactas).
+
+## Novedad — Segunda oleada del catálogo MCP: 16 conectores (v5.8.2)
+- **El catálogo de Conectores MCP crece de 5 a 16.** Cada paquete nuevo se verificó en npm antes de entrar (nombre y publicación reales), para que ninguna tarjeta falle al conectar: **Playwright** y **Puppeteer** (navegador/Chrome, sin llave), **Context7** (documentación al día, sin llave), **Everything** (servidor de referencia de MCP, sin llave), **Firecrawl**, **Exa** y **Google Maps** (con la llave del usuario), **GitLab** (token personal), **Slack** (token del bot + equipo), **PostgreSQL** (cadena de conexión, lectura) y **Redis** (URL).
+- Cada entrada trae su logo (marca oficial en GitLab, Slack, PostgreSQL, Redis, Google Maps y Puppeteer; glifo en color en el resto) y declara en `needs` exactamente el dato que pide su recuadro de conexión.
+- **Batería**: `test/mcp-panel-conectores.test.js` fija la oleada (el catálogo lleva 16+ y cada entrada nueva es stdio por npx con su paquete en los argumentos).
 
 ## Novedad — Logos del catálogo MCP y recuadro de conexión (v5.8.1)
 - **El catálogo de conectores MCP se presenta como en los paneles de conectores conocidos**: lista de filas con el **logo** de cada conector en baldosa redondeada (GitHub y Brave Search con su trazo oficial de marca; Archivos locales, Memoria y Razonamiento paso a paso con glifo propio en color), nombre y categoría. La lista de «Mis conectores» muestra el mismo logo junto a cada servidor; los servidores personalizados llevan un glifo genérico de enchufe.
