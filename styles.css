@@ -3622,7 +3622,25 @@ dialog footer { padding: 12px 20px 18px; display: flex; justify-content: flex-en
   text-transform: uppercase;
   letter-spacing: .05em;
   margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
+
+/* Baldosa de logo uniforme para TODAS las conexiones: la misma
+   medida y forma en las secciones clasicas y en el panel MCP. */
+.conn-logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: rgba(127, 127, 127, 0.14);
+  flex: none;
+}
+
+.conn-section-title .conn-status { margin-left: auto; }
 
 .conn-grid {
   display: grid;
